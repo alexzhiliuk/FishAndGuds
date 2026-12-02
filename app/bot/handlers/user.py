@@ -3,7 +3,7 @@ from html import escape
 from pathlib import Path
 
 from aiogram import F, Router
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     BufferedInputFile,
@@ -34,6 +34,7 @@ from app.integrations.iiko.client import IikoClient
 from app.services import (
     ApplicationSettingsService,
     LoyaltyService,
+    MarketingService,
     PurchaseService,
     RegistrationService,
     RegistrationSubmission,
@@ -208,11 +209,27 @@ async def send_restaurants(message: Message, session: AsyncSession, action: str)
 
 @router.message(CommandStart())
 async def start(
-    message: Message, session: AsyncSession, settings: Settings, iiko: IikoClient
+    message: Message,
+    session: AsyncSession,
+    settings: Settings,
+    iiko: IikoClient,
+    command: CommandObject | None = None,
 ):
     user = await registration_service(session, iiko, settings).get_local_user(
         message.from_user.id
     )
+    payload = command.args if command is not None else None
+    if payload is None and getattr(message, "text", None):
+        parts = message.text.split(maxsplit=1)
+        if len(parts) > 1 and parts[0].startswith("/start"):
+            payload = parts[1]
+    if payload:
+        try:
+            await MarketingService(session).track_start(
+                message.from_user.id, payload, is_registered=user is not None
+            )
+        except Exception:
+            logger.exception("Failed to track start payload=%s", payload)
     if not user:
         await send_registration_prompt(message, settings, session)
         return

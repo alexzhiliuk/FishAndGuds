@@ -4,7 +4,7 @@ import json
 import logging
 import math
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -16,6 +16,7 @@ from app.integrations.iiko.dto import (
     CustomerInfo,
     IikoOrganization,
     LoyaltyTransaction,
+    SalesVisitRecord,
 )
 from app.integrations.iiko.exceptions import (
     IikoAuthenticationError,
@@ -187,6 +188,7 @@ class RealIikoClient(IikoClient):
                     "/api/1/loyalty/iiko/customer/info",
                     "/api/1/loyalty/iiko/customer/transactions/by_date",
                     "/api/1/loyalty/iiko/customer/transactions/by_revision",
+                    "/api/reporting/v1/olap/get",
                 },
             )
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
@@ -215,6 +217,14 @@ class RealIikoClient(IikoClient):
                 f"iiko server error, status={response.status_code}, correlationId={correlation_id}"
             )
         if response.status_code >= 400:
+            detail = data.get("message") or data.get("description")
+            if detail:
+                logger.warning(
+                    "iiko endpoint=%s status=%s detail=%s",
+                    endpoint,
+                    response.status_code,
+                    detail,
+                )
             raise IikoRequestError(
                 f"iiko request failed: {endpoint}",
                 status_code=response.status_code,
@@ -349,3 +359,44 @@ class RealIikoClient(IikoClient):
             int(data.get("lastRevision", revision)),
             data.get("lastTransactionId"),
         )
+
+    async def get_recent_sales_visits(
+        self,
+        *,
+        date_from: date,
+        date_to: date,
+    ) -> list[SalesVisitRecord]:
+        max_window = timedelta(days=29)
+        records: list[SalesVisitRecord] = []
+        chunk_start = date_from
+        while chunk_start <= date_to:
+            chunk_end = min(chunk_start + max_window, date_to)
+            data = await self._request(
+                "/api/reporting/v1/olap/get",
+                {
+                    "reportType": "SALES",
+                    "buildSummary": False,
+                    "groupByRowFields": [
+                        "Delivery.CustomerCardNumber",
+                        "Delivery.CustomerPhone",
+                        "OpenDate.Typed",
+                    ],
+                    "aggregateFields": ["UniqOrderId.OrdersCount"],
+                    "filters": [
+                        {
+                            "name": "OpenDate.Typed",
+                            "filterType": "DateRange",
+                            "periodType": "CUSTOM",
+                            "from": chunk_start.isoformat(),
+                            "to": chunk_end.isoformat(),
+                            "includeLow": True,
+                            "includeHigh": True,
+                        }
+                    ],
+                },
+            )
+            records.extend(
+                SalesVisitRecord.model_validate(item) for item in data.get("data", [])
+            )
+            chunk_start = chunk_end + timedelta(days=1)
+        return records

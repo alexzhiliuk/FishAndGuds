@@ -1,8 +1,12 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from app.cache import RedisJsonCache
 from app.integrations.iiko.client import IikoClient
-from app.integrations.iiko.dto import CustomerCreate, IikoOrganization
+from app.integrations.iiko.dto import (
+    CustomerCreate,
+    IikoOrganization,
+    SalesVisitRecord,
+)
 
 
 class CachedIikoClient(IikoClient):
@@ -103,6 +107,17 @@ class CachedIikoClient(IikoClient):
             last_transaction_id=last_transaction_id,
             page_size=page_size,
             organization_id=organization_id,
+        )
+
+    async def get_recent_sales_visits(
+        self,
+        *,
+        date_from: date,
+        date_to: date,
+    ) -> list[SalesVisitRecord]:
+        return await self.backend.get_recent_sales_visits(
+            date_from=date_from,
+            date_to=date_to,
         )
 
     async def close(self) -> None:

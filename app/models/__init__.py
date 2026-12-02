@@ -5,10 +5,13 @@ from app.models.entities import (
     Mailing,
     MailingDelivery,
     MailingRun,
+    MarketingLink,
+    MarketingVisit,
     NotificationSettings,
     Purchase,
     Restaurant,
     User,
+    VisitReminderSettings,
 )
 
 __all__ = [
@@ -21,5 +24,8 @@ __all__ = [
     "Mailing",
     "MailingDelivery",
     "MailingRun",
+    "MarketingLink",
+    "MarketingVisit",
     "NotificationSettings",
+    "VisitReminderSettings",
 ]

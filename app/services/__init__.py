@@ -1,4 +1,10 @@
 from app.services.mailings import MailingService
+from app.services.marketing import (
+    MarketingLinkSummary,
+    MarketingOverview,
+    MarketingService,
+    suggest_campaign_code,
+)
 from app.services.core import (
     ApplicationSettingsService,
     LoyaltyService,
@@ -27,6 +33,10 @@ __all__ = [
     "PurchaseService",
     "RestaurantService",
     "MailingService",
+    "MarketingLinkSummary",
+    "MarketingOverview",
+    "MarketingService",
+    "suggest_campaign_code",
     "SyncService",
     "CardService",
     "CustomerService",

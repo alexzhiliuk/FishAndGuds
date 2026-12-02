@@ -43,6 +43,7 @@ async def test_scheduler_has_no_background_user_transaction_sync():
         "pending_iiko",
         "mailings",
         "birthdays",
+        "visit_reminders",
     }
 
 
