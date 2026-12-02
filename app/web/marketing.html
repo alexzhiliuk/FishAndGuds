@@ -122,6 +122,7 @@
     .range-trigger.open {
       border-color: var(--accent);
     }
+    .range-trigger[hidden] { display: none; }
     .range-trigger-left {
       display: inline-flex;
       align-items: center;
@@ -555,7 +556,7 @@
       <button type="button" data-days="custom">Период</button>
     </div>
 
-    <button id="range-trigger" class="range-trigger" type="button" aria-expanded="false">
+    <button id="range-trigger" class="range-trigger" type="button" aria-expanded="false" hidden>
       <span class="range-trigger-left">
         <span>📅</span>
         <span id="range-label">За последние 30 дней</span>
@@ -794,6 +795,7 @@
     periodTabs.querySelectorAll('button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.days === periodMode);
     });
+    rangeTrigger.hidden = periodMode !== 'custom';
     if (activeStartIso && activeEndIso) {
       const span = diffDaysInclusive(activeStartIso, activeEndIso);
       rangeLabel.textContent = activeStartIso === activeEndIso
@@ -974,7 +976,10 @@
     haptic();
     const mode = btn.dataset.days;
     if (mode === 'custom') {
-      if (calPopover.hidden) openCalendar();
+      const wasCustom = periodMode === 'custom';
+      periodMode = 'custom';
+      syncControlsUi();
+      if (!wasCustom || calPopover.hidden) openCalendar();
       else closeCalendar();
       return;
     }
