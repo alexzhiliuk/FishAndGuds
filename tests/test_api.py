@@ -270,3 +270,12 @@ async def test_marketing_widget_page_and_authorized_data_api(session):
     assert payload["summary"]["new_visitors"] == 1
     assert len(payload["daily"]) == 14
     assert payload["campaigns"][0]["id"] == link.id
+    assert str(link.id) in payload["daily_by_link"]
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        ranged = await client.get(
+            f"/marketing/data?start_date={payload['today']}&end_date={payload['today']}",
+            headers={"X-Telegram-Init-Data": admin_init},
+        )
+    assert ranged.status_code == 200
+    assert len(ranged.json()["daily"]) == 1

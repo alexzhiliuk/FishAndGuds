@@ -90,28 +90,71 @@ class MarketingRepository:
         )
 
     async def visits_since(
-        self, since: datetime | None, link_id: int | None = None
+        self,
+        since: datetime | None,
+        link_id: int | None = None,
+        until: datetime | None = None,
     ) -> list[tuple[datetime, bool]]:
+        rows = await self.visits_by_link_since(since, link_id=link_id, until=until)
+        return [(visited_at, was_reg) for _, visited_at, was_reg in rows]
+
+    async def visits_by_link_since(
+        self,
+        since: datetime | None,
+        *,
+        link_id: int | None = None,
+        until: datetime | None = None,
+    ) -> list[tuple[int, datetime, bool]]:
         stmt = select(
+            MarketingVisit.link_id,
             MarketingVisit.first_visited_at,
             MarketingVisit.was_registered_on_first_visit,
         )
         if since is not None:
             stmt = stmt.where(MarketingVisit.first_visited_at >= since)
+        if until is not None:
+            stmt = stmt.where(MarketingVisit.first_visited_at < until)
         if link_id is not None:
             stmt = stmt.where(MarketingVisit.link_id == link_id)
         rows = await self.session.execute(stmt)
-        return [(visited_at, bool(was_reg)) for visited_at, was_reg in rows.all()]
+        return [
+            (int(row_link_id), visited_at, bool(was_reg))
+            for row_link_id, visited_at, was_reg in rows.all()
+        ]
 
     async def attributed_registrations_since(
-        self, since: datetime | None, link_id: int | None = None
+        self,
+        since: datetime | None,
+        link_id: int | None = None,
+        until: datetime | None = None,
     ) -> list[datetime]:
-        stmt = select(User.created_at).where(User.marketing_link_id.is_not(None))
+        rows = await self.attributed_registrations_by_link_since(
+            since, link_id=link_id, until=until
+        )
+        return [created_at for _, created_at in rows]
+
+    async def attributed_registrations_by_link_since(
+        self,
+        since: datetime | None,
+        *,
+        link_id: int | None = None,
+        until: datetime | None = None,
+    ) -> list[tuple[int, datetime]]:
+        stmt = select(User.marketing_link_id, User.created_at).where(
+            User.marketing_link_id.is_not(None)
+        )
         if since is not None:
             stmt = stmt.where(User.created_at >= since)
+        if until is not None:
+            stmt = stmt.where(User.created_at < until)
         if link_id is not None:
             stmt = stmt.where(User.marketing_link_id == link_id)
-        return list((await self.session.scalars(stmt)).all())
+        rows = await self.session.execute(stmt)
+        return [
+            (int(row_link_id), created_at)
+            for row_link_id, created_at in rows.all()
+            if row_link_id is not None
+        ]
 
     async def record_visit(
         self,

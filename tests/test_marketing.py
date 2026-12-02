@@ -448,6 +448,20 @@ async def test_marketing_dashboard_data_and_webapp_buttons(session):
 
     all_time = await service.dashboard_data(days=None, now=now)
     assert len(all_time["daily"]) >= 3
+    assert str(vk.id) in all_time["daily_by_link"]
+    assert str(ig.id) in all_time["daily_by_link"]
+    assert all_time["today"] == "2026-12-02"
+
+    custom_range = await service.dashboard_data(
+        start_date=date(2026, 12, 2),
+        end_date=date(2026, 12, 2),
+        now=now,
+    )
+    assert custom_range["start_date"] == "2026-12-02"
+    assert custom_range["end_date"] == "2026-12-02"
+    assert len(custom_range["daily"]) == 1
+    assert custom_range["summary"]["total_visits"] == 2
+    assert custom_range["summary"]["registered_users"] == 1
 
     overview_kb = marketing_overview_keyboard(
         [], 0, False, web_app_url="https://bot.example.com/marketing"

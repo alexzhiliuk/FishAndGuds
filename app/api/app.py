@@ -1,3 +1,4 @@
+from datetime import date
 import hashlib
 import hmac
 import json
@@ -99,6 +100,8 @@ def create_api(
             async def marketing_data(
                 days: int | None = 30,
                 link_id: int | None = None,
+                start_date: date | None = None,
+                end_date: date | None = None,
                 x_telegram_init_data: str | None = Header(default=None),
             ):
                 admin_id = verify_telegram_webapp_admin(
@@ -117,6 +120,8 @@ def create_api(
                     return await MarketingService(session).dashboard_data(
                         days=days,
                         link_id=link_id,
+                        start_date=start_date,
+                        end_date=end_date,
                         tz_name=settings.timezone,
                     )
 

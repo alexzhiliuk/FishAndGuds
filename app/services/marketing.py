@@ -204,6 +204,8 @@ class MarketingService:
         *,
         days: int | None = 30,
         link_id: int | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
         tz_name: str = "Europe/Minsk",
         now: datetime | None = None,
     ) -> dict:
@@ -220,7 +222,24 @@ class MarketingService:
         selected_link_id = link_id if link_id in valid_link_ids else None
 
         since: datetime | None = None
-        if days is not None:
+        until: datetime | None = None
+        end_day = today
+        has_custom_range = start_date is not None or end_date is not None
+        if has_custom_range:
+            end_day = min(end_date or today, today)
+            start_day = start_date or end_day
+            if start_day > end_day:
+                start_day, end_day = end_day, start_day
+            if (end_day - start_day).days > 365:
+                start_day = end_day - timedelta(days=365)
+            since = datetime(
+                start_day.year, start_day.month, start_day.day, tzinfo=tz
+            ).astimezone(timezone.utc)
+            next_day = end_day + timedelta(days=1)
+            until = datetime(
+                next_day.year, next_day.month, next_day.day, tzinfo=tz
+            ).astimezone(timezone.utc)
+        elif days is not None:
             clamped_days = max(1, min(days, 365))
             start_day = today - timedelta(days=clamped_days - 1)
             since = datetime(
@@ -229,37 +248,68 @@ class MarketingService:
         else:
             start_day = today - timedelta(days=13)
 
-        visits = await self.repo.visits_since(since, selected_link_id)
-        registrations = await self.repo.attributed_registrations_since(
-            since, selected_link_id
+        visits = await self.repo.visits_by_link_since(since, until=until)
+        registrations = await self.repo.attributed_registrations_by_link_since(
+            since, until=until
         )
 
+        by_link_day: dict[int, dict[date, dict[str, int]]] = {}
         daily_visits: dict[date, int] = {}
         daily_new: dict[date, int] = {}
         daily_already: dict[date, int] = {}
         daily_registered: dict[date, int] = {}
 
         all_dates: list[date] = []
-        for visited_at, was_registered in visits:
+        for row_link_id, visited_at, was_registered in visits:
             day = utc(visited_at).astimezone(tz).date()
             all_dates.append(day)
-            daily_visits[day] = daily_visits.get(day, 0) + 1
+            bucket = by_link_day.setdefault(row_link_id, {}).setdefault(
+                day,
+                {
+                    "visits": 0,
+                    "new_visitors": 0,
+                    "already_registered": 0,
+                    "registered": 0,
+                },
+            )
+            bucket["visits"] += 1
             if was_registered:
-                daily_already[day] = daily_already.get(day, 0) + 1
+                bucket["already_registered"] += 1
             else:
-                daily_new[day] = daily_new.get(day, 0) + 1
+                bucket["new_visitors"] += 1
 
-        for created_at in registrations:
+            if selected_link_id is None or row_link_id == selected_link_id:
+                daily_visits[day] = daily_visits.get(day, 0) + 1
+                if was_registered:
+                    daily_already[day] = daily_already.get(day, 0) + 1
+                else:
+                    daily_new[day] = daily_new.get(day, 0) + 1
+
+        for row_link_id, created_at in registrations:
             day = utc(created_at).astimezone(tz).date()
             all_dates.append(day)
-            daily_registered[day] = daily_registered.get(day, 0) + 1
+            bucket = by_link_day.setdefault(row_link_id, {}).setdefault(
+                day,
+                {
+                    "visits": 0,
+                    "new_visitors": 0,
+                    "already_registered": 0,
+                    "registered": 0,
+                },
+            )
+            bucket["registered"] += 1
 
-        if days is None and all_dates:
+            if selected_link_id is None or row_link_id == selected_link_id:
+                daily_registered[day] = daily_registered.get(day, 0) + 1
+
+        if not has_custom_range and days is None and all_dates:
             start_day = min(min(all_dates), today - timedelta(days=6))
+
+        min_date = min(all_dates) if all_dates else start_day
 
         daily: list[dict] = []
         cursor = start_day
-        while cursor <= today:
+        while cursor <= end_day:
             daily.append(
                 {
                     "date": cursor.isoformat(),
@@ -271,6 +321,19 @@ class MarketingService:
                 }
             )
             cursor += timedelta(days=1)
+
+        daily_by_link: dict[str, list[dict]] = {}
+        for row_link_id, days_map in by_link_day.items():
+            daily_by_link[str(row_link_id)] = [
+                {
+                    "date": day.isoformat(),
+                    "visits": counts["visits"],
+                    "new_visitors": counts["new_visitors"],
+                    "already_registered": counts["already_registered"],
+                    "registered": counts["registered"],
+                }
+                for day, counts in sorted(days_map.items())
+            ]
 
         period_visits = sum(item["visits"] for item in daily)
         period_new = sum(item["new_visitors"] for item in daily)
@@ -309,7 +372,11 @@ class MarketingService:
         )
 
         return {
-            "days": days,
+            "days": None if has_custom_range else days,
+            "today": today.isoformat(),
+            "min_date": min_date.isoformat(),
+            "start_date": start_day.isoformat(),
+            "end_date": end_day.isoformat(),
             "selected_link_id": selected_link_id,
             "summary": {
                 "total_users": total_users,
@@ -323,5 +390,6 @@ class MarketingService:
                 "conversion_percent": period_conversion,
             },
             "daily": daily,
+            "daily_by_link": daily_by_link,
             "campaigns": campaigns,
         }

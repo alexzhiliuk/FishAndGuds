@@ -15,10 +15,10 @@
       --muted: var(--tg-theme-hint-color, #6b7785);
       --sep: var(--tg-theme-section-separator-color, rgba(128, 140, 152, 0.22));
       --accent: #147c78;
+      --accent-soft: rgba(20, 124, 120, 0.16);
       --green: #16a34a;
       --rose: #e15b64;
       --amber: #e59a24;
-      --blue: #2d8cff;
     }
     * { box-sizing: border-box; }
     body {
@@ -37,7 +37,7 @@
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .eyebrow {
       color: var(--accent);
@@ -64,16 +64,17 @@
       font-weight: 600;
       cursor: pointer;
     }
+    .refresh-btn:disabled { opacity: 0.55; cursor: wait; }
     .refresh-btn:active { opacity: 0.7; }
     .controls {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .segmented {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       gap: 4px;
       padding: 4px;
       border-radius: 12px;
@@ -81,17 +82,204 @@
     }
     .segmented button {
       min-height: 34px;
+      padding: 0 4px;
       border: 0;
       border-radius: 9px;
       background: transparent;
       color: var(--muted);
       font: inherit;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 650;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease;
     }
     .segmented button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .range-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid var(--sep);
+      border-radius: 12px;
+      background: var(--card);
+      color: var(--text);
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.14s ease;
+    }
+    .range-trigger.open {
+      border-color: var(--accent);
+    }
+    .range-trigger-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .range-trigger-meta {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .calendar-popover {
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--card);
+      border: 1px solid var(--sep);
+    }
+    .calendar-popover[hidden] { display: none; }
+    .cal-quick {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .cal-chip {
+      padding: 6px 10px;
+      border: 1px solid var(--sep);
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cal-chip:active { opacity: 0.75; }
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .cal-month {
+      font-size: 14.5px;
+      font-weight: 750;
+      text-transform: capitalize;
+    }
+    .cal-nav {
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--sep);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .cal-nav:disabled { opacity: 0.35; cursor: default; }
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      margin-bottom: 4px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px 0;
+    }
+    .cal-day {
+      position: relative;
+      height: 36px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9px;
+    }
+    .cal-day.empty { pointer-events: none; }
+    .cal-day.disabled {
+      color: var(--muted);
+      opacity: 0.32;
+      pointer-events: none;
+    }
+    .cal-day.in-range {
+      background: var(--accent-soft);
+      border-radius: 0;
+    }
+    .cal-day.range-start,
+    .cal-day.range-end {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 750;
+      border-radius: 9px;
+    }
+    .cal-day.range-start.has-span {
+      border-radius: 9px 0 0 9px;
+    }
+    .cal-day.range-end.has-span {
+      border-radius: 0 9px 9px 0;
+    }
+    .cal-day.today:not(.range-start):not(.range-end) {
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+    .cal-dot {
+      position: absolute;
+      bottom: 3px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+    .cal-day.range-start .cal-dot,
+    .cal-day.range-end .cal-dot {
+      background: rgba(255, 255, 255, 0.85);
+    }
+    .cal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--sep);
+    }
+    .cal-selection-text {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .cal-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .cal-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--sep);
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .cal-btn.primary {
+      border-color: var(--accent);
       background: var(--accent);
       color: #fff;
     }
@@ -235,7 +423,7 @@
     }
     .stacked-bar > div {
       height: 100%;
-      transition: width 0.3s ease;
+      transition: width 0.22s ease;
     }
     .funnel-stats {
       display: grid;
@@ -274,11 +462,11 @@
       text-align: left;
       font: inherit;
       cursor: pointer;
-      transition: border-color 0.15s ease, transform 0.1s ease;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.08s ease;
     }
     .campaign-item.selected {
       border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(20, 124, 120, 0.18);
+      box-shadow: 0 0 0 2px rgba(20, 124, 120, 0.22);
     }
     .campaign-item:active { transform: scale(0.99); }
     .campaign-top {
@@ -351,7 +539,42 @@
       <button type="button" data-days="14">14 дн.</button>
       <button type="button" data-days="30" class="active">30 дн.</button>
       <button type="button" data-days="0">Всё</button>
+      <button type="button" data-days="custom">Период</button>
     </div>
+
+    <button id="range-trigger" class="range-trigger" type="button" aria-expanded="false">
+      <span class="range-trigger-left">
+        <span>📅</span>
+        <span id="range-label">За последние 30 дней</span>
+      </span>
+      <span id="range-days-count" class="range-trigger-meta">Выбрать ▾</span>
+    </button>
+
+    <div id="calendar-popover" class="calendar-popover" hidden>
+      <div class="cal-quick">
+        <button type="button" class="cal-chip" data-quick="today">Сегодня</button>
+        <button type="button" class="cal-chip" data-quick="yesterday">Вчера</button>
+        <button type="button" class="cal-chip" data-quick="this_month">Этот месяц</button>
+        <button type="button" class="cal-chip" data-quick="prev_month">Прошлый месяц</button>
+      </div>
+      <div class="cal-header">
+        <button id="cal-prev" class="cal-nav" type="button" aria-label="Предыдущий месяц">‹</button>
+        <div id="cal-month-label" class="cal-month"></div>
+        <button id="cal-next" class="cal-nav" type="button" aria-label="Следующий месяц">›</button>
+      </div>
+      <div class="cal-weekdays">
+        <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+      </div>
+      <div id="cal-grid" class="cal-grid"></div>
+      <div class="cal-footer">
+        <span id="cal-selection-text" class="cal-selection-text">Выберите дату начала</span>
+        <div class="cal-actions">
+          <button id="cal-close" class="cal-btn" type="button">Закрыть</button>
+          <button id="cal-apply" class="cal-btn primary" type="button">Применить</button>
+        </div>
+      </div>
+    </div>
+
     <select id="campaign-select" class="campaign-select" aria-label="Фильтр по кампании">
       <option value="">Все рекламные кампании</option>
     </select>
@@ -440,19 +663,44 @@
   webApp?.ready();
   webApp?.expand();
 
+  const MONTH_NAMES = [
+    'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+    'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь',
+  ];
+
   const params = new URLSearchParams(window.location.search);
-  let selectedDays = Number(params.get('days') || 30);
-  if (![0, 7, 14, 30].includes(selectedDays)) selectedDays = 30;
+  let periodMode = params.get('days') ? String(params.get('days')) : '30';
+  if (!['0', '7', '14', '30', 'custom'].includes(periodMode)) periodMode = '30';
   let selectedLinkId = params.get('link_id') ? Number(params.get('link_id')) : null;
-  let lastData = null;
+
+  let rawDataset = null;
+  let activeStartIso = null;
+  let activeEndIso = null;
+  let draftStartIso = null;
+  let draftEndIso = null;
+  let calYear = new Date().getFullYear();
+  let calMonth = new Date().getMonth();
+  let fetchController = null;
 
   const statusBox = document.getElementById('status-box');
   const dashboard = document.getElementById('dashboard');
   const campaignSelect = document.getElementById('campaign-select');
   const periodTabs = document.getElementById('period-tabs');
+  const rangeTrigger = document.getElementById('range-trigger');
+  const rangeLabel = document.getElementById('range-label');
+  const rangeDaysCount = document.getElementById('range-days-count');
+  const calPopover = document.getElementById('calendar-popover');
+  const calMonthLabel = document.getElementById('cal-month-label');
+  const calGrid = document.getElementById('cal-grid');
+  const calPrev = document.getElementById('cal-prev');
+  const calNext = document.getElementById('cal-next');
+  const calSelectionText = document.getElementById('cal-selection-text');
+  const calClose = document.getElementById('cal-close');
+  const calApply = document.getElementById('cal-apply');
   const refreshBtn = document.getElementById('refresh-btn');
   const svg = document.getElementById('dynamics-chart');
   const tooltip = document.getElementById('chart-tooltip');
+  const campaignListEl = document.getElementById('campaign-list');
 
   function esc(str) {
     return String(str)
@@ -462,26 +710,285 @@
       .replace(/"/g, '&quot;');
   }
 
-  function syncPeriodButtons() {
-    periodTabs.querySelectorAll('button').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.days) === selectedDays);
-    });
+  function haptic() {
+    try { webApp?.HapticFeedback?.selectionChanged?.(); } catch (_) {}
   }
+
+  function parseIso(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+  }
+
+  function toIso(dt) {
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function addDaysIso(iso, delta) {
+    const dt = parseIso(iso);
+    dt.setUTCDate(dt.getUTCDate() + delta);
+    return toIso(dt);
+  }
+
+  function formatRuDate(iso, withYear = true) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-');
+    return withYear ? `${d}.${m}.${y}` : `${d}.${m}`;
+  }
+
+  function diffDaysInclusive(startIso, endIso) {
+    const ms = parseIso(endIso).getTime() - parseIso(startIso).getTime();
+    return Math.max(1, Math.round(ms / 86400000) + 1);
+  }
+
+  function pluralDays(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${n} день`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} дня`;
+    return `${n} дней`;
+  }
+
+  function getTodayIso() {
+    return rawDataset?.today || toIso(new Date());
+  }
+
+  function resolvePresetRange(mode) {
+    const today = getTodayIso();
+    if (mode === '7' || mode === '14' || mode === '30') {
+      const days = Number(mode);
+      return { start: addDaysIso(today, -(days - 1)), end: today };
+    }
+    if (mode === '0') {
+      const minDate = rawDataset?.min_date || addDaysIso(today, -13);
+      const fallbackStart = addDaysIso(today, -6);
+      return { start: minDate < fallbackStart ? minDate : fallbackStart, end: today };
+    }
+    return {
+      start: activeStartIso || addDaysIso(today, -29),
+      end: activeEndIso || today,
+    };
+  }
+
+  function syncControlsUi() {
+    periodTabs.querySelectorAll('button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.days === periodMode);
+    });
+    if (activeStartIso && activeEndIso) {
+      const span = diffDaysInclusive(activeStartIso, activeEndIso);
+      rangeLabel.textContent = activeStartIso === activeEndIso
+        ? formatRuDate(activeStartIso)
+        : `${formatRuDate(activeStartIso)} — ${formatRuDate(activeEndIso)}`;
+      rangeDaysCount.textContent = `${pluralDays(span)} ▾`;
+    }
+  }
+
+  function openCalendar() {
+    const baseIso = activeEndIso || getTodayIso();
+    const dt = parseIso(baseIso);
+    calYear = dt.getUTCFullYear();
+    calMonth = dt.getUTCMonth();
+    draftStartIso = activeStartIso || addDaysIso(getTodayIso(), -29);
+    draftEndIso = activeEndIso || getTodayIso();
+    calPopover.hidden = false;
+    rangeTrigger.classList.add('open');
+    rangeTrigger.setAttribute('aria-expanded', 'true');
+    renderCalendar();
+  }
+
+  function closeCalendar() {
+    calPopover.hidden = true;
+    rangeTrigger.classList.remove('open');
+    rangeTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function getActiveTrafficDates() {
+    const set = new Set();
+    if (!rawDataset?.daily_by_link) return set;
+    for (const [linkKey, rows] of Object.entries(rawDataset.daily_by_link)) {
+      if (selectedLinkId !== null && Number(linkKey) !== selectedLinkId) continue;
+      for (const r of rows) {
+        if (r.visits > 0 || r.registered > 0) set.add(r.date);
+      }
+    }
+    return set;
+  }
+
+  function renderCalendar() {
+    const todayIso = getTodayIso();
+    const todayDt = parseIso(todayIso);
+    calMonthLabel.textContent = `${MONTH_NAMES[calMonth]} ${calYear}`;
+
+    const isCurrentOrFutureMonth =
+      calYear > todayDt.getUTCFullYear() ||
+      (calYear === todayDt.getUTCFullYear() && calMonth >= todayDt.getUTCMonth());
+    calNext.disabled = isCurrentOrFutureMonth;
+
+    const firstOfMonth = new Date(Date.UTC(calYear, calMonth, 1));
+    const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+    const startOffset = (firstOfMonth.getUTCDay() + 6) % 7; // Monday = 0
+    const trafficDates = getActiveTrafficDates();
+
+    const sIso = draftStartIso;
+    const eIso = draftEndIso || draftStartIso;
+    const hasSpan = Boolean(sIso && eIso && sIso !== eIso);
+
+    let html = '';
+    for (let i = 0; i < startOffset; i++) {
+      html += '<span class="cal-day empty"></span>';
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const classes = ['cal-day'];
+      if (iso > todayIso) classes.push('disabled');
+      if (iso === todayIso) classes.push('today');
+      if (sIso && eIso) {
+        if (iso === sIso) classes.push('range-start');
+        if (iso === eIso) classes.push('range-end');
+        if (hasSpan && iso > sIso && iso < eIso) classes.push('in-range');
+        if (hasSpan && (iso === sIso || iso === eIso)) classes.push('has-span');
+      }
+      const dot = trafficDates.has(iso) ? '<span class="cal-dot"></span>' : '';
+      html += `<button type="button" class="${classes.join(' ')}" data-iso="${iso}">${day}${dot}</button>`;
+    }
+    calGrid.innerHTML = html;
+
+    if (draftStartIso && draftEndIso) {
+      const span = diffDaysInclusive(draftStartIso, draftEndIso);
+      calSelectionText.textContent = draftStartIso === draftEndIso
+        ? `${formatRuDate(draftStartIso)} (1 день)`
+        : `${formatRuDate(draftStartIso, false)} — ${formatRuDate(draftEndIso, false)} · ${pluralDays(span)}`;
+    } else if (draftStartIso) {
+      calSelectionText.textContent = `С ${formatRuDate(draftStartIso, false)} · выберите конец`;
+    } else {
+      calSelectionText.textContent = 'Выберите дату начала';
+    }
+  }
+
+  calPrev.addEventListener('click', () => {
+    calMonth -= 1;
+    if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+    renderCalendar();
+  });
+
+  calNext.addEventListener('click', () => {
+    calMonth += 1;
+    if (calMonth > 11) { calMonth = 0; calYear += 1; }
+    renderCalendar();
+  });
+
+  calGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-iso]');
+    if (!btn || btn.classList.contains('disabled')) return;
+    haptic();
+    const clicked = btn.dataset.iso;
+    if (!draftStartIso || (draftStartIso && draftEndIso)) {
+      draftStartIso = clicked;
+      draftEndIso = null;
+    } else if (clicked < draftStartIso) {
+      draftEndIso = draftStartIso;
+      draftStartIso = clicked;
+    } else {
+      draftEndIso = clicked;
+    }
+    renderCalendar();
+  });
+
+  calPopover.querySelectorAll('.cal-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      haptic();
+      const todayIso = getTodayIso();
+      const todayDt = parseIso(todayIso);
+      const q = chip.dataset.quick;
+      if (q === 'today') {
+        draftStartIso = todayIso;
+        draftEndIso = todayIso;
+      } else if (q === 'yesterday') {
+        const y = addDaysIso(todayIso, -1);
+        draftStartIso = y;
+        draftEndIso = y;
+      } else if (q === 'this_month') {
+        draftStartIso = toIso(new Date(Date.UTC(todayDt.getUTCFullYear(), todayDt.getUTCMonth(), 1)));
+        draftEndIso = todayIso;
+      } else if (q === 'prev_month') {
+        const prevStart = new Date(Date.UTC(todayDt.getUTCFullYear(), todayDt.getUTCMonth() - 1, 1));
+        const prevEnd = new Date(Date.UTC(todayDt.getUTCFullYear(), todayDt.getUTCMonth(), 0));
+        draftStartIso = toIso(prevStart);
+        draftEndIso = toIso(prevEnd);
+      }
+      applyCustomRange(draftStartIso, draftEndIso);
+    });
+  });
+
+  function applyCustomRange(startIso, endIso) {
+    if (!startIso) return;
+    activeStartIso = startIso;
+    activeEndIso = endIso || startIso;
+    if (activeStartIso > activeEndIso) {
+      const tmp = activeStartIso;
+      activeStartIso = activeEndIso;
+      activeEndIso = tmp;
+    }
+    periodMode = 'custom';
+    closeCalendar();
+    syncControlsUi();
+    renderFromCache();
+  }
+
+  calApply.addEventListener('click', () => {
+    haptic();
+    applyCustomRange(draftStartIso, draftEndIso || draftStartIso);
+  });
+
+  calClose.addEventListener('click', () => closeCalendar());
+
+  rangeTrigger.addEventListener('click', () => {
+    haptic();
+    if (calPopover.hidden) openCalendar();
+    else closeCalendar();
+  });
 
   periodTabs.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-days]');
     if (!btn) return;
-    selectedDays = Number(btn.dataset.days);
-    syncPeriodButtons();
-    loadData();
+    haptic();
+    const mode = btn.dataset.days;
+    if (mode === 'custom') {
+      if (calPopover.hidden) openCalendar();
+      else closeCalendar();
+      return;
+    }
+    periodMode = mode;
+    const range = resolvePresetRange(mode);
+    activeStartIso = range.start;
+    activeEndIso = range.end;
+    closeCalendar();
+    syncControlsUi();
+    renderFromCache();
   });
 
   campaignSelect.addEventListener('change', () => {
+    haptic();
     selectedLinkId = campaignSelect.value ? Number(campaignSelect.value) : null;
-    loadData();
+    renderFromCache();
   });
 
-  refreshBtn.addEventListener('click', () => loadData());
+  // Event delegation: instant campaign switch with zero network lag
+  campaignListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-link-id]');
+    if (!btn) return;
+    haptic();
+    const id = Number(btn.dataset.linkId);
+    selectedLinkId = selectedLinkId === id ? null : id;
+    renderFromCache();
+  });
+
+  refreshBtn.addEventListener('click', () => {
+    haptic();
+    loadData();
+  });
 
   async function loadData() {
     const initData = webApp?.initData || '';
@@ -492,18 +999,21 @@
       statusBox.textContent = 'Откройте этот виджет из админ-панели Telegram-бота.';
       return;
     }
-    if (!lastData) {
+    if (fetchController) fetchController.abort();
+    fetchController = new AbortController();
+
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '↻ ...';
+    if (!rawDataset) {
       statusBox.hidden = false;
       statusBox.className = 'state-box';
       statusBox.textContent = 'Загружаем статистику...';
     }
-    const query = new URLSearchParams();
-    query.set('days', String(selectedDays));
-    if (selectedLinkId) query.set('link_id', String(selectedLinkId));
 
     try {
-      const resp = await fetch(`/marketing/data?${query.toString()}`, {
+      const resp = await fetch('/marketing/data?days=0', {
         headers: { 'X-Telegram-Init-Data': initData },
+        signal: fetchController.signal,
       });
       if (!resp.ok) {
         const msg = resp.status === 403
@@ -511,21 +1021,145 @@
           : `Ошибка загрузки данных (${resp.status}).`;
         throw new Error(msg);
       }
-      lastData = await resp.json();
-      selectedLinkId = lastData.selected_link_id;
+      rawDataset = await resp.json();
+      const validIds = new Set(rawDataset.campaigns.map((c) => c.id));
+      if (selectedLinkId !== null && !validIds.has(selectedLinkId)) {
+        selectedLinkId = null;
+      }
+      if (!activeStartIso || !activeEndIso || periodMode !== 'custom') {
+        const range = resolvePresetRange(periodMode);
+        activeStartIso = range.start;
+        activeEndIso = range.end;
+      }
       statusBox.hidden = true;
       dashboard.hidden = false;
-      renderAll(lastData);
+      syncControlsUi();
+      renderFromCache();
     } catch (err) {
-      dashboard.hidden = true;
-      statusBox.hidden = false;
-      statusBox.className = 'state-box error';
-      statusBox.textContent = err.message || 'Не удалось загрузить статистику.';
+      if (err.name === 'AbortError') return;
+      if (!rawDataset) {
+        dashboard.hidden = true;
+        statusBox.hidden = false;
+        statusBox.className = 'state-box error';
+        statusBox.textContent = err.message || 'Не удалось загрузить статистику.';
+      }
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '↻ Обновить';
     }
   }
 
-  function renderAll(data) {
-    const s = data.summary;
+  function computeViewFromCache() {
+    const data = rawDataset;
+    const startIso = activeStartIso || data.start_date;
+    const endIso = activeEndIso || data.end_date;
+    const byLink = data.daily_by_link || {};
+
+    // Aggregate daily buckets for selected campaign (or all) + per-campaign period totals
+    const selectedDayMap = new Map();
+    const campaignStats = data.campaigns.map((c) => {
+      const rows = byLink[String(c.id)] || [];
+      let visits = 0;
+      let newVisitors = 0;
+      let registered = 0;
+      let already = 0;
+
+      for (const r of rows) {
+        if (r.date < startIso || r.date > endIso) continue;
+        visits += r.visits;
+        newVisitors += r.new_visitors;
+        registered += r.registered;
+        already += r.already_registered;
+
+        if (selectedLinkId === null || selectedLinkId === c.id) {
+          let cur = selectedDayMap.get(r.date);
+          if (!cur) {
+            cur = { visits: 0, new_visitors: 0, already_registered: 0, registered: 0 };
+            selectedDayMap.set(r.date, cur);
+          }
+          cur.visits += r.visits;
+          cur.new_visitors += r.new_visitors;
+          cur.already_registered += r.already_registered;
+          cur.registered += r.registered;
+        }
+      }
+
+      const notRegistered = Math.max(newVisitors - registered, 0);
+      const conversion = newVisitors > 0 ? Math.min(100, Math.round((registered * 100) / newVisitors)) : 0;
+      return {
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        unique_visitors: visits,
+        new_visitors: newVisitors,
+        registered_users: registered,
+        not_registered_visitors: notRegistered,
+        already_registered_visitors: already,
+        conversion_percent: conversion,
+      };
+    });
+
+    campaignStats.sort((a, b) =>
+      b.unique_visitors - a.unique_visitors ||
+      b.registered_users - a.registered_users ||
+      b.id - a.id
+    );
+
+    const daily = [];
+    let cursor = parseIso(startIso);
+    const endDt = parseIso(endIso);
+    let totalVisits = 0;
+    let totalNew = 0;
+    let totalAlready = 0;
+    let totalRegistered = 0;
+
+    while (cursor <= endDt) {
+      const iso = toIso(cursor);
+      const bucket = selectedDayMap.get(iso);
+      const v = bucket ? bucket.visits : 0;
+      const n = bucket ? bucket.new_visitors : 0;
+      const a = bucket ? bucket.already_registered : 0;
+      const r = bucket ? bucket.registered : 0;
+      totalVisits += v;
+      totalNew += n;
+      totalAlready += a;
+      totalRegistered += r;
+      daily.push({
+        date: iso,
+        label: formatRuDate(iso, false),
+        visits: v,
+        new_visitors: n,
+        already_registered: a,
+        registered: r,
+      });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    const totalNotReg = Math.max(totalNew - totalRegistered, 0);
+    const conversion = totalNew > 0 ? Math.min(100, Math.round((totalRegistered * 100) / totalNew)) : 0;
+
+    return {
+      summary: {
+        total_users: data.summary.total_users,
+        attributed_users: data.summary.attributed_users,
+        organic_users: data.summary.organic_users,
+        total_visits: totalVisits,
+        new_visitors: totalNew,
+        registered_users: totalRegistered,
+        not_registered_visitors: totalNotReg,
+        already_registered_visitors: totalAlready,
+        conversion_percent: conversion,
+      },
+      daily,
+      campaigns: campaignStats,
+    };
+  }
+
+  function renderFromCache() {
+    if (!rawDataset) return;
+    const view = computeViewFromCache();
+    const s = view.summary;
+
     document.getElementById('kpi-visits').textContent = s.total_visits;
     document.getElementById('kpi-registered').textContent = s.registered_users;
     document.getElementById('kpi-not-registered').textContent = s.not_registered_visitors;
@@ -546,21 +1180,22 @@
     document.getElementById('base-org').textContent = s.organic_users;
     document.getElementById('base-total').textContent = `Всего: ${s.total_users}`;
 
-    // Populate campaign selector
     const options = ['<option value="">Все рекламные кампании</option>'];
-    for (const c of data.campaigns) {
+    for (const c of view.campaigns) {
       const sel = selectedLinkId === c.id ? ' selected' : '';
       options.push(`<option value="${c.id}"${sel}>${esc(c.name)} (${esc(c.code)})</option>`);
     }
     campaignSelect.innerHTML = options.join('');
 
-    renderChart(data.daily);
-    renderCampaigns(data.campaigns);
+    renderChart(view.daily);
+    renderCampaigns(view.campaigns);
+    if (!calPopover.hidden) renderCalendar();
   }
 
-  function smoothPath(points) {
+  function smoothPath(points, minY, maxY) {
     if (!points.length) return '';
     if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+    const clamp = (v) => Math.max(minY, Math.min(maxY, v));
     let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
     for (let i = 0; i < points.length - 1; i++) {
       const p0 = points[Math.max(i - 1, 0)];
@@ -568,9 +1203,9 @@
       const p2 = points[i + 1];
       const p3 = points[Math.min(i + 2, points.length - 1)];
       const cp1x = p1.x + (p2.x - p0.x) / 6;
-      const cp1y = p1.y + (p2.y - p0.y) / 6;
+      const cp1y = clamp(p1.y + (p2.y - p0.y) / 6);
       const cp2x = p2.x - (p3.x - p1.x) / 6;
-      const cp2y = p2.y - (p3.y - p1.y) / 6;
+      const cp2y = clamp(p2.y - (p3.y - p1.y) / 6);
       d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
     }
     return d;
@@ -582,6 +1217,7 @@
     const padL = 34, padR = 14, padT = 16, padB = 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
+    const baseY = padT + plotH;
 
     if (!daily.length) {
       svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="var(--muted)" font-size="14">Нет данных за выбранный период</text>`;
@@ -602,18 +1238,6 @@
         : padL + (i * plotW) / (daily.length - 1);
     const yOf = (v) => padT + plotH - (v / yMax) * plotH;
 
-    const newPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.new_visitors) }));
-    const regPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.registered) }));
-    const oldPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.already_registered) }));
-
-    const newLine = smoothPath(newPts);
-    const regLine = smoothPath(regPts);
-    const oldLine = smoothPath(oldPts);
-
-    const baseY = padT + plotH;
-    const newArea = `${newLine} L ${newPts[newPts.length - 1].x.toFixed(1)} ${baseY} L ${newPts[0].x.toFixed(1)} ${baseY} Z`;
-    const regArea = `${regLine} L ${regPts[regPts.length - 1].x.toFixed(1)} ${baseY} L ${regPts[0].x.toFixed(1)} ${baseY} Z`;
-
     let grid = '';
     for (let t = 0; t <= yTicks; t++) {
       const val = t * stepVal;
@@ -630,20 +1254,57 @@
       }
     });
 
-    const dots = daily.map((d, i) => {
-      const x = xOf(i).toFixed(1);
-      const r = daily.length <= 16 ? 3.5 : 2.3;
-      return (
-        `<circle cx="${x}" cy="${newPts[i].y.toFixed(1)}" r="${r}" fill="var(--accent)" />` +
-        `<circle cx="${x}" cy="${regPts[i].y.toFixed(1)}" r="${r}" fill="var(--green)" />`
-      );
-    }).join('');
+    let bodyMarkup = '';
+    if (daily.length === 1) {
+      // Clean bar visualization when a single day is selected
+      const d = daily[0];
+      const cx = xOf(0);
+      const bars = [
+        { x: cx - 54, v: d.new_visitors, fill: 'var(--accent)' },
+        { x: cx - 14, v: d.registered, fill: 'var(--green)' },
+        { x: cx + 26, v: d.already_registered, fill: 'var(--amber)' },
+      ];
+      bodyMarkup = bars.map((b) => {
+        const y = yOf(b.v);
+        const h = Math.max(2, baseY - y);
+        return `<rect x="${b.x}" y="${y}" width="28" height="${h}" rx="6" fill="${b.fill}" opacity="0.9" />`;
+      }).join('');
+    } else {
+      const newPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.new_visitors) }));
+      const regPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.registered) }));
+      const oldPts = daily.map((d, i) => ({ x: xOf(i), y: yOf(d.already_registered) }));
+
+      const newLine = smoothPath(newPts, padT, baseY);
+      const regLine = smoothPath(regPts, padT, baseY);
+      const oldLine = smoothPath(oldPts, padT, baseY);
+
+      const newArea = `${newLine} L ${newPts[newPts.length - 1].x.toFixed(1)} ${baseY} L ${newPts[0].x.toFixed(1)} ${baseY} Z`;
+      const regArea = `${regLine} L ${regPts[regPts.length - 1].x.toFixed(1)} ${baseY} L ${regPts[0].x.toFixed(1)} ${baseY} Z`;
+
+      const dots = daily.length <= 45 ? daily.map((d, i) => {
+        const x = xOf(i).toFixed(1);
+        const r = daily.length <= 16 ? 3.5 : 2.3;
+        return (
+          `<circle cx="${x}" cy="${newPts[i].y.toFixed(1)}" r="${r}" fill="var(--accent)" />` +
+          `<circle cx="${x}" cy="${regPts[i].y.toFixed(1)}" r="${r}" fill="var(--green)" />`
+        );
+      }).join('') : '';
+
+      bodyMarkup = `
+        <path d="${newArea}" fill="url(#grad-new)" />
+        <path d="${regArea}" fill="url(#grad-reg)" />
+        <path d="${oldLine}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" />
+        <path d="${newLine}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" />
+        <path d="${regLine}" fill="none" stroke="var(--green)" stroke-width="2.6" stroke-linecap="round" />
+        ${dots}
+      `;
+    }
 
     const hitW = daily.length === 1 ? plotW : plotW / (daily.length - 1);
     const hitZones = daily.map((d, i) => {
       const hx = Math.max(padL, xOf(i) - hitW / 2);
       const hw = Math.min(hitW, W - padR - hx);
-      return `<rect data-idx="${i}" x="${hx.toFixed(1)}" y="${padT}" width="${Math.max(hw, 12).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer" />`;
+      return `<rect data-idx="${i}" x="${hx.toFixed(1)}" y="${padT}" width="${Math.max(hw, 10).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer" />`;
     }).join('');
 
     svg.innerHTML = `
@@ -658,13 +1319,8 @@
         </linearGradient>
       </defs>
       ${grid}
-      <path d="${newArea}" fill="url(#grad-new)" />
-      <path d="${regArea}" fill="url(#grad-reg)" />
-      <path d="${oldLine}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" />
-      <path d="${newLine}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" />
-      <path d="${regLine}" fill="none" stroke="var(--green)" stroke-width="2.6" stroke-linecap="round" />
+      ${bodyMarkup}
       <line id="active-guide" x1="0" y1="${padT}" x2="0" y2="${baseY}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden" />
-      ${dots}
       ${xLabels}
       ${hitZones}
     `;
@@ -679,7 +1335,7 @@
       guide.setAttribute('visibility', 'visible');
       const notReg = Math.max(d.new_visitors - d.registered, 0);
       tooltip.innerHTML =
-        `<div class="tooltip-date">${esc(d.label)} (${esc(d.date)})</div>` +
+        `<div class="tooltip-date">${esc(formatRuDate(d.date))}</div>` +
         `<div>Всего перешло: <b>${d.visits}</b></div>` +
         `<div style="color:var(--green)">Зарегистрировались: <b>${d.registered}</b></div>` +
         `<div style="color:var(--accent)">Новых без рег.: <b>${notReg}</b></div>` +
@@ -695,16 +1351,21 @@
       rect.addEventListener('pointerenter', () => showPoint(idx));
       rect.addEventListener('click', () => showPoint(idx));
     });
+    svg.onpointerleave = (ev) => {
+      if (ev.pointerType === 'mouse') {
+        tooltip.hidden = true;
+        guide.setAttribute('visibility', 'hidden');
+      }
+    };
   }
 
   function renderCampaigns(campaigns) {
-    const container = document.getElementById('campaign-list');
     if (!campaigns.length) {
-      container.innerHTML = '<div class="empty-hint">Рекламных кампаний пока нет.</div>';
+      campaignListEl.innerHTML = '<div class="empty-hint">Рекламных кампаний пока нет.</div>';
       return;
     }
     const maxVisitors = Math.max(1, ...campaigns.map((c) => c.unique_visitors));
-    container.innerHTML = campaigns.map((c) => {
+    campaignListEl.innerHTML = campaigns.map((c) => {
       const active = selectedLinkId === c.id ? ' selected' : '';
       const scale = c.unique_visitors / maxVisitors;
       const denom = Math.max(c.unique_visitors, 1);
@@ -732,17 +1393,9 @@
         </button>
       `;
     }).join('');
-
-    container.querySelectorAll('button[data-link-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.linkId);
-        selectedLinkId = selectedLinkId === id ? null : id;
-        loadData();
-      });
-    });
   }
 
-  syncPeriodButtons();
+  syncControlsUi();
   loadData();
 </script>
 </body>
