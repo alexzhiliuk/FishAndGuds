@@ -134,13 +134,18 @@ async def test_marketing_attribution_tracks_clicks_and_registrations(session):
     assert vk_card is not None
     assert vk_card.stats.unique_visitors == 4  # 1001, 1002, 1003, 1004
     assert vk_card.stats.total_clicks == 5  # 1002 clicked twice
+    assert vk_card.stats.already_registered_visitors == 1  # 1001
+    assert vk_card.stats.new_visitors == 3  # 1002, 1003, 1004
     assert vk_card.stats.registered_users == 1  # only 1002
-    assert vk_card.stats.conversion_percent == 25
+    assert vk_card.stats.not_registered_visitors == 2  # 1003, 1004
+    assert vk_card.stats.conversion_percent == 33  # 1 / 3 (excluding 1001)
 
     ig_card = await service.get_card(ig_link.id)
     assert ig_card is not None
     assert ig_card.stats.unique_visitors == 1
+    assert ig_card.stats.already_registered_visitors == 0
     assert ig_card.stats.registered_users == 1
+    assert ig_card.stats.not_registered_visitors == 0
     assert ig_card.stats.conversion_percent == 100
 
 
@@ -235,6 +240,10 @@ async def test_admin_marketing_flow_create_rename_delete(session):
     card_text = code_msg.answer.await_args.args[0]
     assert "https://t.me/ribaigadibot?start=vk_target" in card_text
     assert "ВК Таргет" in card_text
+    assert "Всего перешло: 0" in card_text
+    assert "Зарегистрировались: 0" in card_text
+    assert "Не зарегистрировались: 0" in card_text
+    assert "Уже были зарегистрированы: 0" in card_text
     assert "Всего открытий ссылки" not in card_text
 
     # Rename link

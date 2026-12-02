@@ -15,10 +15,18 @@ class MarketingLinkStats:
     registered_users: int = 0
 
     @property
+    def already_registered_visitors(self) -> int:
+        return max(self.unique_visitors - self.new_visitors, 0)
+
+    @property
+    def not_registered_visitors(self) -> int:
+        return max(self.new_visitors - self.registered_users, 0)
+
+    @property
     def conversion_percent(self) -> int:
-        if self.unique_visitors <= 0:
+        if self.new_visitors <= 0:
             return 0
-        return round(self.registered_users * 100 / self.unique_visitors)
+        return min(100, round(self.registered_users * 100 / self.new_visitors))
 
 
 class MarketingRepository:

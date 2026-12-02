@@ -1389,8 +1389,10 @@ def marketing_card_text(
         f"Метка: <code>{escape(link.code)}</code>\n"
         f"Создана: {created_text}\n\n"
         f"<b>Статистика:</b>\n"
-        f"• Перешли по ссылке (уник.): {stats.unique_visitors}\n"
-        f"• Зарегистрировались по ссылке: {stats.registered_users}\n"
+        f"• Всего перешло: {stats.unique_visitors}\n"
+        f"• Зарегистрировались: {stats.registered_users}\n"
+        f"• Не зарегистрировались: {stats.not_registered_visitors}\n"
+        f"• Уже были зарегистрированы: {stats.already_registered_visitors}\n"
         f"• Конверсия в регистрацию: {stats.conversion_percent}%"
     )
 
