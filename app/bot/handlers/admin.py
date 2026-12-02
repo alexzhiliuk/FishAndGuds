@@ -1698,9 +1698,9 @@ async def show_visit_reminder(
         message,
         f"🔔 Напоминания о визите\n\n"
         f"{status}.\n"
-        f"Порог неактивности: {reminder.inactivity_days} дн.\n"
-        f"Ежедневно в {reminder.send_time:%H:%M} ({settings.timezone}).\n\n"
-        "Отправляется не более 1 раза после последнего визита гостя.",
+        f"Время отправки: {reminder.send_time:%H:%M} ({settings.timezone}).\n\n"
+        f"Отправляется гостю 1 раз, если он не был {reminder.inactivity_days} дн. "
+        "(повторно — только после нового визита).",
         reply_markup=visit_reminder_keyboard(
             reminder.enabled,
             bool(reminder.template.image_file_id),
