@@ -339,6 +339,7 @@ async def test_admin_can_configure_and_preview_visit_reminders(session):
     assert "visit_reminder:enable" in _callbacks(opened.message)
     assert "visit_reminder:edit_days" in _callbacks(opened.message)
     assert "visit_reminder:toggle_balance" not in _callbacks(opened.message)
+    assert _callbacks(opened.message)[-1] == "admin:list"
     assert "45 дн." in opened.message.answer.await_args.args[0]
 
     await admin.visit_reminder_edit(

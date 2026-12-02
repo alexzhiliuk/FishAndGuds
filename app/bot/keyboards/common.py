@@ -384,7 +384,10 @@ def mailing_list_keyboard(items, page: int, has_next: bool, archived: bool = Fal
             [
                 InlineKeyboardButton(
                     text="🎂 День рождения", callback_data="birthday:open"
-                )
+                ),
+                InlineKeyboardButton(
+                    text="🔔 Напоминания", callback_data="visit_reminder:open"
+                ),
             ]
         )
         rows.append(
@@ -595,12 +598,7 @@ def marketing_overview_keyboard(items, page: int, has_next: bool):
             InlineKeyboardButton(
                 text="➕ Создать ссылку", callback_data="marketing:create"
             )
-        ],
-        [
-            InlineKeyboardButton(
-                text="🔔 Напоминания о визите", callback_data="visit_reminder:open"
-            )
-        ],
+        ]
     ]
     for item in items:
         rows.append(
@@ -743,7 +741,7 @@ def visit_reminder_keyboard(
                     ),
                 )
             ],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:marketing")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:list")],
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
