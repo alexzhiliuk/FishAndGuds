@@ -10,8 +10,9 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.integrations.iiko.client import IikoClient
+from app.integrations.iiko.dto import SalesVisitRecord
 from app.integrations.iiko.exceptions import IikoError
-from app.models.entities import Purchase, VisitReminderSettings
+from app.models.entities import Purchase, User, VisitReminderSettings
 from app.repositories import UserRepository
 from app.services.birthdays import NAME_PLACEHOLDER
 from app.services.mailing_content import (
@@ -148,6 +149,66 @@ class VisitReminderService:
         await self.session.commit()
         return reminder
 
+    @staticmethod
+    def _index_olap_visits(
+        olap_visits: list[SalesVisitRecord],
+    ) -> tuple[dict[str, date], dict[str, date]]:
+        card_last_date: dict[str, date] = {}
+        phone_last_date: dict[str, date] = {}
+        for row in olap_visits:
+            if row.open_date is None:
+                continue
+            if row.card_number:
+                prev = card_last_date.get(row.card_number)
+                if prev is None or row.open_date > prev:
+                    card_last_date[row.card_number] = row.open_date
+            if row.phone:
+                try:
+                    normalized_phone = PhoneNormalizationService.normalize(row.phone)
+                except ValueError:
+                    normalized_phone = None
+                if normalized_phone:
+                    prev_phone = phone_last_date.get(normalized_phone)
+                    if prev_phone is None or row.open_date > prev_phone:
+                        phone_last_date[normalized_phone] = row.open_date
+        return card_last_date, phone_last_date
+
+    async def _is_candidate_still_inactive(
+        self,
+        user: User,
+        *,
+        iiko: IikoClient,
+        default_organization_id: str,
+        cutoff: datetime,
+    ) -> bool:
+        account = user.loyalty_account
+        if account is None or not account.iiko_customer_id:
+            return False
+        try:
+            customer = await iiko.get_customer_info(
+                organization_id=default_organization_id,
+                customer_id=account.iiko_customer_id,
+            )
+        except IikoError:
+            logger.warning(
+                "Visit reminder skipped user_id=%s: iiko customer/info failed",
+                user.id,
+            )
+            return False
+        if customer is None or customer.last_processed_order_date is None:
+            return True
+
+        order_dt = utc(customer.last_processed_order_date)
+        if user.last_visit_at is None or order_dt > utc(user.last_visit_at):
+            user.last_visit_at = order_dt
+        if order_dt > cutoff or (
+            user.last_visit_reminder_at is not None
+            and utc(user.last_visit_reminder_at) >= order_dt
+        ):
+            await self.session.commit()
+            return False
+        return True
+
     async def run_delivery(
         self,
         now: datetime,
@@ -177,24 +238,7 @@ class VisitReminderService:
                 exc_info=True,
             )
 
-        card_last_date: dict[str, date] = {}
-        phone_last_date: dict[str, date] = {}
-        for row in olap_visits:
-            if row.open_date is None:
-                continue
-            if row.card_number:
-                prev = card_last_date.get(row.card_number)
-                if prev is None or row.open_date > prev:
-                    card_last_date[row.card_number] = row.open_date
-            if row.phone:
-                try:
-                    normalized_phone = PhoneNormalizationService.normalize(row.phone)
-                except ValueError:
-                    normalized_phone = None
-                if normalized_phone:
-                    prev_phone = phone_last_date.get(normalized_phone)
-                    if prev_phone is None or row.open_date > prev_phone:
-                        phone_last_date[normalized_phone] = row.open_date
+        card_last_date, phone_last_date = self._index_olap_visits(olap_visits)
 
         purchase_rows = await self.session.execute(
             select(Purchase.user_id, func.max(Purchase.purchased_at)).group_by(
@@ -210,10 +254,9 @@ class VisitReminderService:
         now_utc = utc(now)
         cutoff = now_utc - timedelta(days=reminder.inactivity_days)
         local_tz = now.tzinfo or timezone.utc
-        users = await UserRepository(self.session).active()
-        candidates = []
+        candidates: list[User] = []
 
-        for user in users:
+        for user in await UserRepository(self.session).active():
             account = user.loyalty_account
             matched_dates = []
             if (
@@ -253,35 +296,13 @@ class VisitReminderService:
 
         sent_count = 0
         for user in candidates:
-            if not olap_available:
-                account = user.loyalty_account
-                if account is None or not account.iiko_customer_id:
-                    continue
-                try:
-                    customer = await iiko.get_customer_info(
-                        organization_id=default_organization_id,
-                        customer_id=account.iiko_customer_id,
-                    )
-                except IikoError:
-                    logger.warning(
-                        "Visit reminder skipped user_id=%s: iiko customer/info failed",
-                        user.id,
-                    )
-                    continue
-                if (
-                    customer is not None
-                    and customer.last_processed_order_date is not None
-                ):
-                    order_dt = utc(customer.last_processed_order_date)
-                    if user.last_visit_at is None or order_dt > utc(user.last_visit_at):
-                        user.last_visit_at = order_dt
-                    if order_dt > cutoff or (
-                        user.last_visit_reminder_at is not None
-                        and utc(user.last_visit_reminder_at) >= order_dt
-                    ):
-                        await self.session.commit()
-                        continue
-
+            if not olap_available and not await self._is_candidate_still_inactive(
+                user,
+                iiko=iiko,
+                default_organization_id=default_organization_id,
+                cutoff=cutoff,
+            ):
+                continue
             try:
                 await send_fn(
                     user.telegram_id,

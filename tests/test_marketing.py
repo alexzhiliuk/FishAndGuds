@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import runpy
 from types import SimpleNamespace
@@ -29,7 +29,7 @@ from app.bot.keyboards.common import (
     marketing_overview_keyboard,
 )
 from app.bot.states import MarketingLinkCreate, MarketingLinkEdit
-from app.models import MarketingLink, User
+from app.models import MarketingLink, MarketingVisit, User
 from app.repositories import UserRepository
 from app.services import MarketingService, RegistrationService, suggest_campaign_code
 from tests.iiko_double import IikoTestDouble
@@ -348,9 +348,6 @@ async def test_marketing_overview_pagination(session):
 
 
 async def test_marketing_dashboard_data_and_webapp_buttons(session):
-    from datetime import datetime, timedelta, timezone
-    from app.models import MarketingVisit
-
     service = MarketingService(session)
     vk = await service.create_link("ВК Таргет", code="vk_target")
     ig = await service.create_link("Инстаграм", code="insta")
