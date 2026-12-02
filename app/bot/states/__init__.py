@@ -8,4 +8,5 @@ from app.bot.states.admin import (
     MarketingLinkEdit as MarketingLinkEdit,
     RegistrationForm as RegistrationForm,
     RestaurantLinkEdit as RestaurantLinkEdit,
+    VisitReminderEdit as VisitReminderEdit,
 )

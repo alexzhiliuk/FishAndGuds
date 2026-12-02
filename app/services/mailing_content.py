@@ -147,3 +147,39 @@ def validate_mailing_content(content: MailingContent) -> None:
         raise ValueError(
             f"Текст слишком длинный: максимум {limit} символов для {target}. Сократите текст."
         )
+
+
+def render_named_template(
+    template: MailingContent, name: str, placeholder: str = "{name}"
+) -> MailingContent:
+    parts = template.text.split(placeholder)
+    if len(parts) == 1:
+        return template
+
+    token_length = utf16_length(placeholder)
+    length_change = utf16_length(name) - token_length
+    token_starts = []
+    position = 0
+    for part in parts[:-1]:
+        position += utf16_length(part)
+        token_starts.append(position)
+        position += token_length
+
+    def move_offset(offset: int) -> int:
+        shift = 0
+        for start in token_starts:
+            if offset <= start:
+                break
+            if offset < start + token_length:
+                # A boundary within the placeholder must not split the name.
+                return start + shift
+            shift += length_change
+        return offset + shift
+
+    entities = []
+    for entity in template.entities:
+        offset = move_offset(entity["offset"])
+        end = move_offset(entity["offset"] + entity["length"])
+        if end > offset:
+            entities.append(dict(entity, offset=offset, length=end - offset))
+    return MailingContent(name.join(parts), entities, template.image_file_id)

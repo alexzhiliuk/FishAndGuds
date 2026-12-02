@@ -11,6 +11,7 @@ from app.models.entities import (
     Purchase,
     Restaurant,
     User,
+    VisitReminderSettings,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "MarketingLink",
     "MarketingVisit",
     "NotificationSettings",
+    "VisitReminderSettings",
 ]

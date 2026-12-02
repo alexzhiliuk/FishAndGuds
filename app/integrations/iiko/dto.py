@@ -80,6 +80,9 @@ class CustomerInfo(IikoDTO):
         default_factory=list, alias="walletBalances"
     )
     when_registered: datetime | None = Field(None, alias="whenRegistered")
+    last_processed_order_date: datetime | None = Field(
+        None, alias="lastProcessedOrderDate"
+    )
 
     def bonus_balance(self) -> Decimal:
         for wallet in self.wallet_balances:
@@ -128,3 +131,27 @@ class LoyaltyTransaction(IikoDTO):
     @classmethod
     def stringify_order_number(cls, value):
         return str(value) if value is not None else None
+
+
+class SalesVisitRecord(IikoDTO):
+    card_number: str | None = Field(None, alias="Delivery.CustomerCardNumber")
+    phone: str | None = Field(None, alias="Delivery.CustomerPhone")
+    open_date: date | None = Field(None, alias="OpenDate.Typed")
+
+    @field_validator("card_number", "phone", mode="before")
+    @classmethod
+    def clean_optional_str(cls, value):
+        cleaned = str(value).strip() if value is not None else ""
+        return cleaned or None
+
+    @field_validator("open_date", mode="before")
+    @classmethod
+    def parse_open_date(cls, value):
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if not cleaned:
+                return None
+            return date.fromisoformat(cleaned[:10])
+        return value

@@ -31,6 +31,7 @@ from app.bot.keyboards.common import (
     marketing_code_keyboard,
     marketing_overview_keyboard,
     restaurant_link_edit_keyboard,
+    visit_reminder_keyboard,
 )
 from app.bot.media import resolve_mailing_photo
 from app.bot.mailing_report import mailing_report, mailing_run_report
@@ -48,6 +49,7 @@ from app.bot.states import (
     MarketingLinkCreate,
     MarketingLinkEdit,
     RestaurantLinkEdit,
+    VisitReminderEdit,
 )
 from app.config import Settings
 from app.repositories import UserRepository
@@ -61,6 +63,11 @@ from app.services import (
     RestaurantService,
 )
 from app.services.birthdays import BirthdayGreetingService, NAME_PLACEHOLDER
+from app.services.visit_reminders import (
+    MAX_INACTIVITY_DAYS,
+    MIN_INACTIVITY_DAYS,
+    VisitReminderService,
+)
 from app.services.mailing_content import (
     MailingContent,
     normalize_mailing_content,
@@ -88,6 +95,10 @@ LEGACY_DOCUMENT_KEYS = {
 }
 BIRTHDAY_PHOTO_PROMPT = "Отправьте изображение как фото."
 BIRTHDAY_TIME_PROMPT = "Введите время в формате ЧЧ:ММ. Например, 09:30."
+VISIT_REMINDER_DAYS_PROMPT = (
+    f"Введите количество дней без визита от {MIN_INACTIVITY_DAYS} "
+    f"до {MAX_INACTIVITY_DAYS}. Например, 45."
+)
 
 
 def allowed(user_id: int, settings: Settings) -> bool:
@@ -1672,3 +1683,213 @@ async def marketing_delete_confirm(
     deleted = await MarketingService(session).delete_link(int(link_id))
     await callback.answer("Ссылка удалена" if deleted else "Ссылка уже удалена")
     await show_marketing_overview(callback.message, session, int(page))
+
+
+async def show_visit_reminder(
+    message: Message,
+    state: FSMContext,
+    service: VisitReminderService,
+    settings: Settings,
+):
+    await state.clear()
+    reminder = await service.get()
+    status = "Отправка включена" if reminder.enabled else "Отправка отключена"
+    await answer_with_buttons(
+        message,
+        f"🔔 Напоминания о визите\n\n"
+        f"{status}.\n"
+        f"Порог неактивности: {reminder.inactivity_days} дн.\n"
+        f"Ежедневно в {reminder.send_time:%H:%M} ({settings.timezone}).\n\n"
+        "Отправляется не более 1 раза после последнего визита гостя.",
+        reply_markup=visit_reminder_keyboard(
+            reminder.enabled,
+            bool(reminder.template.image_file_id),
+            reminder.inactivity_days,
+        ),
+    )
+
+
+async def visit_reminder_callback_message(
+    callback: CallbackQuery, settings: Settings
+) -> Message | None:
+    if await deny(callback, settings):
+        return None
+    if isinstance(callback.message, Message):
+        return callback.message
+    await callback.answer(
+        "Откройте раздел «Напоминания о визите» заново.", show_alert=True
+    )
+    return None
+
+
+@router.callback_query(F.data == "visit_reminder:open")
+async def visit_reminder_open(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    await callback.answer()
+    await show_visit_reminder(message, state, VisitReminderService(session), settings)
+
+
+@router.callback_query(F.data == "visit_reminder:preview")
+async def visit_reminder_preview(
+    callback: CallbackQuery, session: AsyncSession, bot: Bot, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    sender = callback.from_user
+    guest = await UserRepository(session).by_telegram_id(sender.id)
+    first_name = guest.first_name if guest is not None else sender.first_name
+    reminder = await VisitReminderService(session).get()
+    await callback.answer()
+    await send_mailing(
+        bot,
+        settings,
+        sender.id,
+        reminder.for_recipient(first_name),
+    )
+
+
+@router.callback_query(
+    F.data.in_(
+        {
+            "visit_reminder:enable",
+            "visit_reminder:disable",
+            "visit_reminder:remove_photo",
+        }
+    )
+)
+async def visit_reminder_action(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    refresh_visit_reminder_schedule: Callable[[], Awaitable[None]],
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    service = VisitReminderService(session)
+    if callback.data == "visit_reminder:remove_photo":
+        await service.set_image(None)
+    else:
+        await service.set_enabled(callback.data == "visit_reminder:enable")
+        await refresh_visit_reminder_schedule()
+    await callback.answer()
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.callback_query(
+    F.data.in_(
+        {
+            "visit_reminder:edit_text",
+            "visit_reminder:edit_image",
+            "visit_reminder:edit_time",
+            "visit_reminder:edit_days",
+        }
+    )
+)
+async def visit_reminder_edit(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    await state.clear()
+    if callback.data == "visit_reminder:edit_text":
+        edit_state = VisitReminderEdit.text
+        prompt = (
+            "Отправьте новый текст напоминания. "
+            f"Вместо {NAME_PLACEHOLDER} бот подставит имя гостя."
+        )
+    elif callback.data == "visit_reminder:edit_image":
+        edit_state = VisitReminderEdit.image
+        prompt = BIRTHDAY_PHOTO_PROMPT
+    elif callback.data == "visit_reminder:edit_days":
+        edit_state = VisitReminderEdit.inactivity_days
+        prompt = VISIT_REMINDER_DAYS_PROMPT
+    else:
+        edit_state = VisitReminderEdit.send_time
+        prompt = f"{BIRTHDAY_TIME_PROMPT}\nЧасовой пояс — {settings.timezone}."
+    await state.set_state(edit_state)
+    await callback.answer()
+    await answer_with_buttons(
+        message, prompt, reply_markup=mailing_input_back("visit_reminder:open")
+    )
+
+
+@router.message(VisitReminderEdit.text)
+async def visit_reminder_save_text(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_text(message.text or "", message.entities)
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.image)
+async def visit_reminder_save_image(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    if not message.photo:
+        await message.answer(BIRTHDAY_PHOTO_PROMPT)
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_image(message.photo[-1].file_id)
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.inactivity_days)
+async def visit_reminder_save_days(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit():
+        await message.answer(VISIT_REMINDER_DAYS_PROMPT)
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_inactivity_days(int(raw))
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.send_time)
+async def visit_reminder_save_time(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    refresh_visit_reminder_schedule: Callable[[], Awaitable[None]],
+):
+    if await deny(message, settings):
+        return
+    value = (message.text or "").strip()
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
+        await message.answer(BIRTHDAY_TIME_PROMPT)
+        return
+    service = VisitReminderService(session)
+    await service.set_send_time(time.fromisoformat(value))
+    await refresh_visit_reminder_schedule()
+    await show_visit_reminder(message, state, service, settings)

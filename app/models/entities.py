@@ -73,6 +73,22 @@ class BirthdayGreetingSettings(Base):
     image_file_id: Mapped[str | None] = mapped_column(String(500))
 
 
+class VisitReminderSettings(Base):
+    __tablename__ = "visit_reminder_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    inactivity_days: Mapped[int] = mapped_column(default=45, server_default="45")
+    send_time: Mapped[time] = mapped_column(Time, server_default="13:00:00")
+    last_run_date: Mapped[date | None] = mapped_column(Date)
+    text: Mapped[str | None] = mapped_column(Text)
+    entities: Mapped[list[dict] | None] = mapped_column(JSON)
+    image_file_id: Mapped[str | None] = mapped_column(String(500))
+
+
 class User(Base, TimestampMixin):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -89,6 +105,10 @@ class User(Base, TimestampMixin):
     )
     marketing_link_id: Mapped[int | None] = mapped_column(
         ForeignKey("marketing_links.id", ondelete="SET NULL"), index=True
+    )
+    last_visit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_visit_reminder_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     marketing_link: Mapped["MarketingLink | None"] = relationship(

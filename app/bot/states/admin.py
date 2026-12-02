@@ -40,5 +40,12 @@ class MarketingLinkEdit(StatesGroup):
     name = State()
 
 
+class VisitReminderEdit(StatesGroup):
+    text = State()
+    image = State()
+    send_time = State()
+    inactivity_days = State()
+
+
 class RegistrationForm(StatesGroup):
     mini_app = State()

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
 from uuid import uuid4
@@ -10,6 +10,7 @@ from app.integrations.iiko.dto import (
     CustomerInfo,
     IikoOrganization,
     LoyaltyTransaction,
+    SalesVisitRecord,
     WalletBalance,
 )
 from app.integrations.iiko.exceptions import IikoRequestError, IikoUnavailableError
@@ -29,8 +30,10 @@ class IikoTestDouble(IikoClient):
         self.not_found_phones = not_found_phones or set()
         self.unavailable = unavailable
         self.customers: dict[str, CustomerInfo] = {}
+        self.sales_visits: list[SalesVisitRecord] = []
         self.create_customer_calls = 0
         self.add_card_calls = 0
+        self.sales_visits_calls = 0
 
     def _check(self):
         if self.unavailable:
@@ -253,3 +256,34 @@ class IikoTestDouble(IikoClient):
             last.revision if last else revision,
             last.id if last else last_transaction_id,
         )
+
+    def seed_sales_visit(
+        self,
+        *,
+        open_date: date,
+        card_number: str | None = None,
+        phone: str | None = None,
+    ) -> SalesVisitRecord:
+        record = SalesVisitRecord(
+            **{
+                "Delivery.CustomerCardNumber": card_number,
+                "Delivery.CustomerPhone": phone,
+                "OpenDate.Typed": open_date,
+            },
+        )
+        self.sales_visits.append(record)
+        return record
+
+    async def get_recent_sales_visits(
+        self,
+        *,
+        date_from: date,
+        date_to: date,
+    ) -> list[SalesVisitRecord]:
+        self._check()
+        self.sales_visits_calls += 1
+        return [
+            item
+            for item in self.sales_visits
+            if item.open_date is not None and date_from <= item.open_date <= date_to
+        ]

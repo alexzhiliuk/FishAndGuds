@@ -595,7 +595,12 @@ def marketing_overview_keyboard(items, page: int, has_next: bool):
             InlineKeyboardButton(
                 text="➕ Создать ссылку", callback_data="marketing:create"
             )
-        ]
+        ],
+        [
+            InlineKeyboardButton(
+                text="🔔 Напоминания о визите", callback_data="visit_reminder:open"
+            )
+        ],
     ]
     for item in items:
         rows.append(
@@ -689,3 +694,56 @@ def marketing_card_keyboard(
             ],
         ]
     )
+
+
+def visit_reminder_keyboard(
+    enabled: bool,
+    has_image: bool,
+    inactivity_days: int,
+):
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="👁 Предпросмотр", callback_data="visit_reminder:preview"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="✏️ Текст", callback_data="visit_reminder:edit_text"
+            ),
+            InlineKeyboardButton(
+                text="🖼 Изображение", callback_data="visit_reminder:edit_image"
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text=f"📅 Дней: {inactivity_days}",
+                callback_data="visit_reminder:edit_days",
+            ),
+            InlineKeyboardButton(
+                text="🕒 Время", callback_data="visit_reminder:edit_time"
+            ),
+        ],
+    ]
+    if has_image:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🗑 Убрать фото", callback_data="visit_reminder:remove_photo"
+                )
+            ]
+        )
+    rows.extend(
+        [
+            [
+                InlineKeyboardButton(
+                    text="⏸ Отключить" if enabled else "▶️ Включить",
+                    callback_data=(
+                        "visit_reminder:disable" if enabled else "visit_reminder:enable"
+                    ),
+                )
+            ],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:marketing")],
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
