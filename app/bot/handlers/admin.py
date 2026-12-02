@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time
+from html import escape
 import logging
 import re
 from urllib.parse import urlparse
@@ -26,6 +27,9 @@ from app.bot.keyboards.common import (
     mailing_list_keyboard,
     mailing_history_keyboard,
     mailing_run_keyboard,
+    marketing_card_keyboard,
+    marketing_code_keyboard,
+    marketing_overview_keyboard,
     restaurant_link_edit_keyboard,
 )
 from app.bot.media import resolve_mailing_photo
@@ -41,6 +45,8 @@ from app.bot.states import (
     MailingCreate,
     MailingEdit,
     MailingSchedule,
+    MarketingLinkCreate,
+    MarketingLinkEdit,
     RestaurantLinkEdit,
 )
 from app.config import Settings
@@ -48,6 +54,9 @@ from app.repositories import UserRepository
 from app.services import (
     ApplicationSettingsService,
     MailingService,
+    MarketingLinkSummary,
+    MarketingOverview,
+    MarketingService,
     PhoneNormalizationService,
     RestaurantService,
 )
@@ -255,13 +264,16 @@ async def birthday_greeting_preview(
 ):
     if await deny(callback, settings):
         return
+    sender = callback.from_user
+    guest = await UserRepository(session).by_telegram_id(sender.id)
+    first_name = guest.first_name if guest is not None else sender.first_name
     greeting = await BirthdayGreetingService(session).get()
     await callback.answer()
     await send_mailing(
         bot,
         settings,
-        callback.from_user.id,
-        greeting.for_recipient(callback.from_user.first_name),
+        sender.id,
+        greeting.for_recipient(first_name),
     )
 
 
@@ -1320,3 +1332,343 @@ async def remove_mailing_messages(
         int(list_page),
         item.archived_at is not None,
     )
+
+
+async def get_bot_username(bot: Bot | None) -> str:
+    if bot is not None:
+        me = await bot.get_me()
+        if getattr(me, "username", None):
+            return me.username
+    return "ribaigadibot"
+
+
+def marketing_overview_text(overview: MarketingOverview) -> str:
+    lines = [
+        "📈 <b>Маркетинг и источники трафика</b>",
+        "",
+        f"Пришли по рекламным ссылкам: {overview.attributed_users}",
+        f"Без метки (органика): {overview.organic_users}",
+    ]
+    if not overview.items:
+        lines.extend(["", "Рекламных ссылок пока нет. Нажмите «➕ Создать ссылку»."])
+    else:
+        lines.append("")
+        lines.append("<b>Кампании (переходы / регистрации):</b>")
+        for entry in overview.items:
+            lines.append(
+                f"• <b>{escape(entry.link.name)}</b> (<code>{escape(entry.link.code)}</code>) — "
+                f"перешли: {entry.stats.unique_visitors}, "
+                f"зарег.: {entry.stats.registered_users} ({entry.stats.conversion_percent}%)"
+            )
+    return "\n".join(lines)
+
+
+def marketing_card_text(
+    summary: MarketingLinkSummary, bot_username: str, tz_name: str
+) -> str:
+    link = summary.link
+    stats = summary.stats
+    url = MarketingService.build_url(bot_username, link.code)
+    created_text = (
+        f"{utc(link.created_at).astimezone(ZoneInfo(tz_name)):%d.%m.%Y %H:%M}"
+    )
+    return (
+        f"📢 <b>Кампания «{escape(link.name)}»</b>\n\n"
+        f"Ссылка (нажмите, чтобы скопировать):\n<code>{escape(url)}</code>\n\n"
+        f"Метка: <code>{escape(link.code)}</code>\n"
+        f"Создана: {created_text}\n\n"
+        f"<b>Статистика:</b>\n"
+        f"• Перешли по ссылке (уник.): {stats.unique_visitors}\n"
+        f"• Зарегистрировались по ссылке: {stats.registered_users}\n"
+        f"• Конверсия в регистрацию: {stats.conversion_percent}%"
+    )
+
+
+async def show_marketing_overview(
+    message: Message, session: AsyncSession, page: int = 0
+):
+    overview = await MarketingService(session).overview_page(page)
+    await answer_with_buttons(
+        message,
+        marketing_overview_text(overview),
+        reply_markup=marketing_overview_keyboard(
+            overview.items, overview.page, overview.has_next
+        ),
+        parse_mode="HTML",
+    )
+
+
+async def show_marketing_card(
+    message: Message,
+    session: AsyncSession,
+    link_id: int,
+    settings: Settings,
+    bot: Bot | None,
+    page: int = 0,
+):
+    summary = await MarketingService(session).get_card(link_id)
+    if summary is None:
+        await show_marketing_overview(message, session, page)
+        return False
+    bot_username = await get_bot_username(bot or getattr(message, "bot", None))
+    await answer_with_buttons(
+        message,
+        marketing_card_text(summary, bot_username, settings.timezone),
+        reply_markup=marketing_card_keyboard(summary.link.id, page),
+        parse_mode="HTML",
+    )
+    return True
+
+
+@router.callback_query(F.data == "admin:marketing")
+@router.callback_query(F.data.startswith("marketing:page:"))
+async def marketing_overview(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    page = (
+        int(callback.data.rsplit(":", 1)[1])
+        if callback.data.startswith("marketing:page:")
+        else 0
+    )
+    await show_marketing_overview(callback.message, session, page)
+
+
+@router.callback_query(F.data == "marketing:cancel")
+async def marketing_cancel(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    await show_marketing_overview(callback.message, session, 0)
+
+
+@router.callback_query(F.data == "marketing:create")
+async def marketing_create_start(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    await state.set_state(MarketingLinkCreate.name)
+    await answer_with_buttons(
+        callback.message,
+        "Введите название рекламной кампании (например: «ВК Таргет», «Листовки»):",
+        reply_markup=mailing_input_back("marketing:cancel"),
+    )
+
+
+@router.message(MarketingLinkCreate.name)
+async def marketing_create_name(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    try:
+        clean_name = MarketingService.validate_name(message.text or "")
+    except ValueError as exc:
+        await answer_with_buttons(
+            message, str(exc), reply_markup=mailing_input_back("marketing:cancel")
+        )
+        return
+    suggested_code = await MarketingService(session).generate_unique_code(clean_name)
+    await state.update_data(campaign_name=clean_name, suggested_code=suggested_code)
+    await state.set_state(MarketingLinkCreate.code)
+    await answer_with_buttons(
+        message,
+        "Введите метку для ссылки <code>?start=...</code> "
+        "(латинские буквы, цифры, <code>_</code> и <code>-</code>, например: <code>vk_target</code>)\n\n"
+        "Или нажмите кнопку ниже, чтобы сгенерировать автоматически:",
+        reply_markup=marketing_code_keyboard(suggested_code),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "marketing:auto_code")
+async def marketing_create_auto_code(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(callback, settings):
+        return
+    if await state.get_state() != MarketingLinkCreate.code.state:
+        await callback.answer(
+            "Эта кнопка устарела. Начните создание ссылки заново.", show_alert=True
+        )
+        return
+    data = await state.get_data()
+    item = await MarketingService(session).create_link(data["campaign_name"], code=None)
+    await state.clear()
+    await callback.answer("Ссылка создана")
+    await show_marketing_card(
+        callback.message,
+        session,
+        item.id,
+        settings,
+        bot or getattr(callback, "bot", None),
+        0,
+    )
+
+
+@router.message(MarketingLinkCreate.code)
+async def marketing_create_code(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(message, settings):
+        return
+    data = await state.get_data()
+    campaign_name = data["campaign_name"]
+    suggested_code = data.get("suggested_code") or await MarketingService(
+        session
+    ).generate_unique_code(campaign_name)
+    try:
+        item = await MarketingService(session).create_link(
+            campaign_name, code=message.text or ""
+        )
+    except ValueError as exc:
+        await answer_with_buttons(
+            message,
+            str(exc),
+            reply_markup=marketing_code_keyboard(suggested_code),
+        )
+        return
+    await state.clear()
+    await show_marketing_card(
+        message,
+        session,
+        item.id,
+        settings,
+        bot or getattr(message, "bot", None),
+        0,
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:open:"))
+async def marketing_open(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(callback, settings):
+        return
+    await state.clear()
+    _, _, link_id, page = callback.data.split(":")
+    found = await show_marketing_card(
+        callback.message,
+        session,
+        int(link_id),
+        settings,
+        bot or getattr(callback, "bot", None),
+        int(page),
+    )
+    if not found:
+        await callback.answer("Ссылка не найдена", show_alert=True)
+        return
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("marketing:edit_name:"))
+async def marketing_edit_name_start(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    await state.clear()
+    await state.update_data(marketing_link_id=int(link_id), list_page=int(page))
+    await state.set_state(MarketingLinkEdit.name)
+    await callback.answer()
+    await answer_with_buttons(
+        callback.message,
+        "Введите новое название рекламной кампании:",
+        reply_markup=mailing_input_back(f"marketing:open:{link_id}:{page}"),
+    )
+
+
+@router.message(MarketingLinkEdit.name)
+async def marketing_edit_name_save(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(message, settings):
+        return
+    data = await state.get_data()
+    link_id = data["marketing_link_id"]
+    page = data.get("list_page", 0)
+    try:
+        await MarketingService(session).rename_link(link_id, message.text or "")
+    except ValueError as exc:
+        await answer_with_buttons(
+            message,
+            str(exc),
+            reply_markup=mailing_input_back(f"marketing:open:{link_id}:{page}"),
+        )
+        return
+    await state.clear()
+    await show_marketing_card(
+        message,
+        session,
+        link_id,
+        settings,
+        bot or getattr(message, "bot", None),
+        page,
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:delete_prompt:"))
+async def marketing_delete_prompt(
+    callback: CallbackQuery, session: AsyncSession, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    summary = await MarketingService(session).get_card(int(link_id))
+    if summary is None:
+        await callback.answer("Ссылка не найдена", show_alert=True)
+        return
+    await callback.answer()
+    await answer_with_buttons(
+        callback.message,
+        f"Удалить рекламную ссылку «{escape(summary.link.name)}» (<code>{escape(summary.link.code)}</code>)?\n\n"
+        "Новые переходы по ней перестанут учитываться. Уже зарегистрированные пользователи останутся в базе без привязки к кампании.",
+        reply_markup=marketing_card_keyboard(
+            summary.link.id, int(page), confirm_delete=True
+        ),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:delete_confirm:"))
+async def marketing_delete_confirm(
+    callback: CallbackQuery, session: AsyncSession, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    deleted = await MarketingService(session).delete_link(int(link_id))
+    await callback.answer("Ссылка удалена" if deleted else "Ссылка уже удалена")
+    await show_marketing_overview(callback.message, session, int(page))

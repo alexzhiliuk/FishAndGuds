@@ -219,6 +219,11 @@ def admin_menu():
             [InlineKeyboardButton(text="📨 Рассылки", callback_data="admin:list")],
             [
                 InlineKeyboardButton(
+                    text="📈 Маркетинг", callback_data="admin:marketing"
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="👥 Количество пользователей",
                     callback_data="admin:user_count",
                 )
@@ -582,3 +587,105 @@ def mailing_run_keyboard(
             ]
         )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def marketing_overview_keyboard(items, page: int, has_next: bool):
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="➕ Создать ссылку", callback_data="marketing:create"
+            )
+        ]
+    ]
+    for item in items:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"🔗 {item.link.name[:34]} · {item.stats.unique_visitors}/{item.stats.registered_users}",
+                    callback_data=f"marketing:open:{item.link.id}:{page}",
+                )
+            ]
+        )
+    pagination = []
+    if page > 0:
+        pagination.append(
+            InlineKeyboardButton(
+                text="◀️ Предыдущая", callback_data=f"marketing:page:{page - 1}"
+            )
+        )
+    if has_next:
+        pagination.append(
+            InlineKeyboardButton(
+                text="Следующая ▶️", callback_data=f"marketing:page:{page + 1}"
+            )
+        )
+    if pagination:
+        rows.append(pagination)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔄 Обновить", callback_data=f"marketing:page:{page}"
+            )
+        ]
+    )
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:back")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def marketing_code_keyboard(suggested_code: str):
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✨ Сгенерировать: {suggested_code[:28]}",
+                    callback_data="marketing:auto_code",
+                )
+            ],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="marketing:cancel")],
+        ]
+    )
+
+
+def marketing_card_keyboard(
+    link_id: int, page: int = 0, *, confirm_delete: bool = False
+):
+    if confirm_delete:
+        return InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🗑 Да, удалить",
+                        callback_data=f"marketing:delete_confirm:{link_id}:{page}",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="Отмена", callback_data=f"marketing:open:{link_id}:{page}"
+                    )
+                ],
+            ]
+        )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✏️ Изменить название",
+                    callback_data=f"marketing:edit_name:{link_id}:{page}",
+                ),
+                InlineKeyboardButton(
+                    text="🗑 Удалить",
+                    callback_data=f"marketing:delete_prompt:{link_id}:{page}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Обновить", callback_data=f"marketing:open:{link_id}:{page}"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⬅️ К кампаниям", callback_data=f"marketing:page:{page}"
+                )
+            ],
+        ]
+    )

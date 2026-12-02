@@ -5,6 +5,8 @@ from app.models.entities import (
     Mailing,
     MailingDelivery,
     MailingRun,
+    MarketingLink,
+    MarketingVisit,
     NotificationSettings,
     Purchase,
     Restaurant,
@@ -21,5 +23,7 @@ __all__ = [
     "Mailing",
     "MailingDelivery",
     "MailingRun",
+    "MarketingLink",
+    "MarketingVisit",
     "NotificationSettings",
 ]

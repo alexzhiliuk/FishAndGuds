@@ -490,6 +490,7 @@ def test_admin_menu_exposes_users_count_button():
     assert callback_data(admin_menu()) == [
         "admin:create",
         "admin:list",
+        "admin:marketing",
         "admin:user_count",
         "admin:restaurants",
         "admin:legal",

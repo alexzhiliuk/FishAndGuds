@@ -31,5 +31,14 @@ class ApplicationDocumentEdit(StatesGroup):
     value = State()
 
 
+class MarketingLinkCreate(StatesGroup):
+    name = State()
+    code = State()
+
+
+class MarketingLinkEdit(StatesGroup):
+    name = State()
+
+
 class RegistrationForm(StatesGroup):
     mini_app = State()

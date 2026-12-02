@@ -23,6 +23,7 @@ Telegram-бот связывает гостя с программой лояль
 - кнопка «👥 Количество пользователей» показывает общее число пользователей в локальной БД, включая неактивных;
 - создание рассылки с текстом и необязательным изображением;
 - настройка текста, фото, времени и статуса автоматических поздравлений в разделе «🎂 День рождения»;
+- раздел «📈 Маркетинг»: создание deep-link ссылок `?start=<code>` с названием рекламной кампании (ручная метка или автогенерация), переименование/удаление кампаний и статистика переходов, регистраций и органики с пагинацией;
 - пагинированный список рассылок по названиям;
 - просмотр текста, форматирования и изображения рассылки;
 - редактирование названия, текста и изображения;
@@ -212,7 +213,7 @@ erDiagram
     }
 ```
 
-В PostgreSQL используются таблицы `application_settings`, `birthday_greeting_settings`, `users`, `loyalty_accounts`, `loyalty_transactions`, `restaurants`, `purchases`, `notification_settings`, `mailings`, `mailing_runs` и `mailing_deliveries`.
+В PostgreSQL используются таблицы `application_settings`, `birthday_greeting_settings`, `users`, `loyalty_accounts`, `loyalty_transactions`, `restaurants`, `purchases`, `notification_settings`, `mailings`, `mailing_runs`, `mailing_deliveries`, `marketing_links` и `marketing_visits`.
 
 ## Запуск через Docker Compose
 
@@ -348,6 +349,7 @@ docker compose -f dockercompose.example.yml config
 - `0008_mailing_history` добавляет форматирование и архивирование шаблонов, снимки запусков и таблицу `mailing_deliveries`. Существующие записи сохраняются без выдуманных исторических данных; откат удалит добавленную подробную историю.
 - `0009_birthday_greetings` добавляет `birthday_greeting_settings` для текста, форматирования, фото и статуса автоматических поздравлений.
 - `0010_birthday_send_time` добавляет время ежедневной отправки и дату последнего запуска. Существующие настройки поздравлений получают время 10:00.
+- `0011_marketing_links` добавляет таблицы `marketing_links` и `marketing_visits`, а также nullable-колонку `users.marketing_link_id` для учёта источников переходов и регистраций по рекламным ссылкам.
 
 Перед применением миграций на production сделайте резервную копию БД. Откат `0007` создаёт удалённые поля со значением `true`, но не восстанавливает прежние значения. Старая переменная `PURCHASE_SYNC_INTERVAL_MINUTES` больше не используется.
 

@@ -4,6 +4,8 @@ from app.bot.states.admin import (
     MailingCreate as MailingCreate,
     MailingEdit as MailingEdit,
     MailingSchedule as MailingSchedule,
+    MarketingLinkCreate as MarketingLinkCreate,
+    MarketingLinkEdit as MarketingLinkEdit,
     RegistrationForm as RegistrationForm,
     RestaurantLinkEdit as RestaurantLinkEdit,
 )
