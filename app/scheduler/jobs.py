@@ -11,30 +11,57 @@ from app.bot.mailing_transport import send_mailing
 from app.repositories import MailingRepository, UserRepository
 from app.services import MailingService, SyncService
 from app.services.birthdays import BirthdayGreetingService
+from app.services.visit_reminders import VisitReminderService
 
 logger = logging.getLogger(__name__)
 BIRTHDAY_JOB_ID = "birthdays"
+VISIT_REMINDER_JOB_ID = "visit_reminders"
 
 
-def make_birthday_schedule_refresher(
-    scheduler: AsyncIOScheduler, session_factory
+def _make_daily_schedule_refresher(
+    scheduler: AsyncIOScheduler,
+    session_factory,
+    job_id: str,
+    load_schedule: Callable,
 ) -> Callable[[], Awaitable[None]]:
     refresh_lock = Lock()
 
     async def refresh() -> None:
         async with refresh_lock, session_factory() as session:
-            greeting = await BirthdayGreetingService(session).get()
-            if greeting.enabled:
+            schedule = await load_schedule(session)
+            if schedule.enabled:
                 scheduler.reschedule_job(
-                    BIRTHDAY_JOB_ID,
+                    job_id,
                     trigger="cron",
-                    hour=greeting.send_time.hour,
-                    minute=greeting.send_time.minute,
+                    hour=schedule.send_time.hour,
+                    minute=schedule.send_time.minute,
                 )
             else:
-                scheduler.pause_job(BIRTHDAY_JOB_ID)
+                scheduler.pause_job(job_id)
 
     return refresh
+
+
+def make_birthday_schedule_refresher(
+    scheduler: AsyncIOScheduler, session_factory
+) -> Callable[[], Awaitable[None]]:
+    return _make_daily_schedule_refresher(
+        scheduler,
+        session_factory,
+        BIRTHDAY_JOB_ID,
+        lambda session: BirthdayGreetingService(session).get(),
+    )
+
+
+def make_visit_reminder_schedule_refresher(
+    scheduler: AsyncIOScheduler, session_factory
+) -> Callable[[], Awaitable[None]]:
+    return _make_daily_schedule_refresher(
+        scheduler,
+        session_factory,
+        VISIT_REMINDER_JOB_ID,
+        lambda session: VisitReminderService(session).get(),
+    )
 
 
 def configure_scheduler(*, bot: Bot, session_factory, iiko, settings):
@@ -107,6 +134,21 @@ def configure_scheduler(*, bot: Bot, session_factory, iiko, settings):
                 except Exception:
                     logger.exception("Birthday delivery failed user_id=%s", user.id)
 
+    async def visit_reminders():
+        now = datetime.now(ZoneInfo(settings.timezone))
+        async with session_factory() as session:
+            try:
+                await VisitReminderService(session).run_delivery(
+                    now,
+                    iiko=iiko,
+                    default_organization_id=settings.iiko_default_organization_id,
+                    send_fn=lambda uid, content: send_mailing(
+                        bot, settings, uid, content
+                    ),
+                )
+            except Exception:
+                logger.exception("Scheduled visit reminders failed")
+
     scheduler.add_job(
         due_mailings,
         "interval",
@@ -134,6 +176,13 @@ def configure_scheduler(*, bot: Bot, session_factory, iiko, settings):
     scheduler.add_job(
         birthdays,
         id=BIRTHDAY_JOB_ID,
+        next_run_time=None,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        visit_reminders,
+        id=VISIT_REMINDER_JOB_ID,
         next_run_time=None,
         max_instances=1,
         coalesce=True,

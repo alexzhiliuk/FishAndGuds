@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from app.bot.handlers import admin
 from app.bot.states import BirthdayGreetingEdit
 from app.config import Settings
+from app.models.entities import User
 from app.services.birthdays import BirthdayGreetingService
 
 
@@ -100,6 +101,23 @@ async def test_admin_can_edit_preview_disable_and_enable_birthday_greeting(sessi
     assert greeting.enabled
     assert greeting.template.text == "🎂 {name}, ждём вас!"
     assert refresh.await_count == 2
+
+
+async def test_birthday_preview_uses_the_name_from_the_guest_profile(session):
+    session.add(User(telegram_id=42, phone="+375291234567", first_name="Иван"))
+    await session.commit()
+    preview = callback("birthday:preview")
+    bot = SimpleNamespace(send_message=AsyncMock())
+    settings = Settings(_env_file=None, admin_ids=(42,))
+
+    await admin.birthday_greeting_preview(preview, session, bot, settings)
+
+    bot.send_message.assert_awaited_once_with(
+        42,
+        "🎉 Иван, поздравляем с днём рождения! Ждём вас в «Рыба и гады».",
+        entities=[],
+        parse_mode=None,
+    )
 
 
 async def test_admin_can_change_birthday_time_after_correcting_input(session):

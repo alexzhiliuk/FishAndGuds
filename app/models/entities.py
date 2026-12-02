@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    false,
     func,
     true,
 )
@@ -72,6 +73,22 @@ class BirthdayGreetingSettings(Base):
     image_file_id: Mapped[str | None] = mapped_column(String(500))
 
 
+class VisitReminderSettings(Base):
+    __tablename__ = "visit_reminder_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    inactivity_days: Mapped[int] = mapped_column(default=45, server_default="45")
+    send_time: Mapped[time] = mapped_column(Time, server_default="13:00:00")
+    last_run_date: Mapped[date | None] = mapped_column(Date)
+    text: Mapped[str | None] = mapped_column(Text)
+    entities: Mapped[list[dict] | None] = mapped_column(JSON)
+    image_file_id: Mapped[str | None] = mapped_column(String(500))
+
+
 class User(Base, TimestampMixin):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -86,7 +103,17 @@ class User(Base, TimestampMixin):
     personal_data_consent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    marketing_link_id: Mapped[int | None] = mapped_column(
+        ForeignKey("marketing_links.id", ondelete="SET NULL"), index=True
+    )
+    last_visit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_visit_reminder_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    marketing_link: Mapped["MarketingLink | None"] = relationship(
+        back_populates="users"
+    )
     loyalty_account: Mapped["LoyaltyAccount | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
     )
@@ -291,3 +318,39 @@ class MailingDelivery(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_error: Mapped[str | None] = mapped_column(Text)
     run: Mapped[MailingRun] = relationship(back_populates="deliveries")
+
+
+class MarketingLink(Base, TimestampMixin):
+    __tablename__ = "marketing_links"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    visits: Mapped[list["MarketingVisit"]] = relationship(
+        back_populates="link", cascade="all, delete-orphan"
+    )
+    users: Mapped[list[User]] = relationship(back_populates="marketing_link")
+
+
+class MarketingVisit(Base):
+    __tablename__ = "marketing_visits"
+    __table_args__ = (
+        UniqueConstraint("link_id", "telegram_id", name="uq_marketing_visit_link_user"),
+        {"sqlite_autoincrement": True},
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    link_id: Mapped[int] = mapped_column(
+        ForeignKey("marketing_links.id", ondelete="CASCADE"), index=True
+    )
+    telegram_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    clicks_count: Mapped[int] = mapped_column(default=1, server_default="1")
+    was_registered_on_first_visit: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    first_visited_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_visited_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    link: Mapped[MarketingLink] = relationship(back_populates="visits")

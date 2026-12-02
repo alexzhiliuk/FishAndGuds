@@ -15,6 +15,7 @@ from app.repositories import (
     PurchaseRepository,
     RestaurantRepository,
 )
+from app.services.mailings import utc
 from app.services.phone import PhoneNormalizationService
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,10 @@ class CustomerService:
                 user.phone = PhoneNormalizationService.normalize(customer.phone)
             except ValueError:
                 logger.warning("iiko returned invalid phone user_id=%s", user.id)
+        if customer.last_processed_order_date:
+            order_at = utc(customer.last_processed_order_date)
+            if user.last_visit_at is None or order_at > utc(user.last_visit_at):
+                user.last_visit_at = order_at
         await self.session.flush()
         return customer
 

@@ -16,6 +16,7 @@ from app.models import (
     User,
 )
 from app.models.entities import IikoSyncStatus, MailingStatus
+from app.repositories.marketing import MarketingRepository
 
 
 class UserRepository:
@@ -54,7 +55,12 @@ class UserRepository:
         sync_status: IikoSyncStatus = IikoSyncStatus.pending,
         sms_enabled: bool = True,
         email_enabled: bool = True,
+        marketing_link_id: int | None = None,
     ):
+        if marketing_link_id is None:
+            marketing_link_id = await MarketingRepository(
+                self.session
+            ).latest_unregistered_link_id(telegram_id)
         user = User(
             telegram_id=telegram_id,
             phone=phone,
@@ -65,6 +71,7 @@ class UserRepository:
             gender=gender,
             email=email,
             personal_data_consent_at=consent_at,
+            marketing_link_id=marketing_link_id,
         )
         user.loyalty_account = LoyaltyAccount(
             last_known_balance=0, iiko_sync_status=sync_status, categories=[]

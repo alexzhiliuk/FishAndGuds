@@ -1,11 +1,12 @@
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import date, datetime
 
 from app.integrations.iiko.dto import (
     CustomerCreate,
     CustomerInfo,
     IikoOrganization,
     LoyaltyTransaction,
+    SalesVisitRecord,
 )
 
 
@@ -57,3 +58,10 @@ class IikoClient(ABC):
         page_size: int,
         organization_id: str,
     ) -> tuple[list[LoyaltyTransaction], int, str | None]: ...
+    @abstractmethod
+    async def get_recent_sales_visits(
+        self,
+        *,
+        date_from: date,
+        date_to: date,
+    ) -> list[SalesVisitRecord]: ...

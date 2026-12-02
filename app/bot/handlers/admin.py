@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time
+from html import escape
 import logging
 import re
 from urllib.parse import urlparse
@@ -26,7 +27,11 @@ from app.bot.keyboards.common import (
     mailing_list_keyboard,
     mailing_history_keyboard,
     mailing_run_keyboard,
+    marketing_card_keyboard,
+    marketing_code_keyboard,
+    marketing_overview_keyboard,
     restaurant_link_edit_keyboard,
+    visit_reminder_keyboard,
 )
 from app.bot.media import resolve_mailing_photo
 from app.bot.mailing_report import mailing_report, mailing_run_report
@@ -41,17 +46,28 @@ from app.bot.states import (
     MailingCreate,
     MailingEdit,
     MailingSchedule,
+    MarketingLinkCreate,
+    MarketingLinkEdit,
     RestaurantLinkEdit,
+    VisitReminderEdit,
 )
 from app.config import Settings
 from app.repositories import UserRepository
 from app.services import (
     ApplicationSettingsService,
     MailingService,
+    MarketingLinkSummary,
+    MarketingOverview,
+    MarketingService,
     PhoneNormalizationService,
     RestaurantService,
 )
 from app.services.birthdays import BirthdayGreetingService, NAME_PLACEHOLDER
+from app.services.visit_reminders import (
+    MAX_INACTIVITY_DAYS,
+    MIN_INACTIVITY_DAYS,
+    VisitReminderService,
+)
 from app.services.mailing_content import (
     MailingContent,
     normalize_mailing_content,
@@ -79,6 +95,10 @@ LEGACY_DOCUMENT_KEYS = {
 }
 BIRTHDAY_PHOTO_PROMPT = "Отправьте изображение как фото."
 BIRTHDAY_TIME_PROMPT = "Введите время в формате ЧЧ:ММ. Например, 09:30."
+VISIT_REMINDER_DAYS_PROMPT = (
+    f"Введите количество дней без визита от {MIN_INACTIVITY_DAYS} "
+    f"до {MAX_INACTIVITY_DAYS}. Например, 45."
+)
 
 
 def allowed(user_id: int, settings: Settings) -> bool:
@@ -255,13 +275,16 @@ async def birthday_greeting_preview(
 ):
     if await deny(callback, settings):
         return
+    sender = callback.from_user
+    guest = await UserRepository(session).by_telegram_id(sender.id)
+    first_name = guest.first_name if guest is not None else sender.first_name
     greeting = await BirthdayGreetingService(session).get()
     await callback.answer()
     await send_mailing(
         bot,
         settings,
-        callback.from_user.id,
-        greeting.for_recipient(callback.from_user.first_name),
+        sender.id,
+        greeting.for_recipient(first_name),
     )
 
 
@@ -1320,3 +1343,562 @@ async def remove_mailing_messages(
         int(list_page),
         item.archived_at is not None,
     )
+
+
+async def get_bot_username(bot: Bot | None) -> str:
+    if bot is not None:
+        me = await bot.get_me()
+        if getattr(me, "username", None):
+            return me.username
+    return "ribaigadibot"
+
+
+def marketing_overview_text(overview: MarketingOverview) -> str:
+    lines = [
+        "📈 <b>Маркетинг и источники трафика</b>",
+        "",
+        f"Пришли по рекламным ссылкам: {overview.attributed_users}",
+        f"Без метки (органика): {overview.organic_users}",
+    ]
+    if not overview.items:
+        lines.extend(["", "Рекламных ссылок пока нет. Нажмите «➕ Создать ссылку»."])
+    else:
+        lines.append("")
+        lines.append("<b>Кампании (переходы / регистрации):</b>")
+        for entry in overview.items:
+            lines.append(
+                f"• <b>{escape(entry.link.name)}</b> (<code>{escape(entry.link.code)}</code>) — "
+                f"перешли: {entry.stats.unique_visitors}, "
+                f"зарег.: {entry.stats.registered_users} ({entry.stats.conversion_percent}%)"
+            )
+    return "\n".join(lines)
+
+
+def marketing_card_text(
+    summary: MarketingLinkSummary, bot_username: str, tz_name: str
+) -> str:
+    link = summary.link
+    stats = summary.stats
+    url = MarketingService.build_url(bot_username, link.code)
+    created_text = (
+        f"{utc(link.created_at).astimezone(ZoneInfo(tz_name)):%d.%m.%Y %H:%M}"
+    )
+    return (
+        f"📢 <b>Кампания «{escape(link.name)}»</b>\n\n"
+        f"Ссылка (нажмите, чтобы скопировать):\n<code>{escape(url)}</code>\n\n"
+        f"Метка: <code>{escape(link.code)}</code>\n"
+        f"Создана: {created_text}\n\n"
+        f"<b>Статистика:</b>\n"
+        f"• Всего перешло: {stats.unique_visitors}\n"
+        f"• Зарегистрировались: {stats.registered_users}\n"
+        f"• Не зарегистрировались: {stats.not_registered_visitors}\n"
+        f"• Уже были зарегистрированы: {stats.already_registered_visitors}\n"
+        f"• Конверсия в регистрацию: {stats.conversion_percent}%"
+    )
+
+
+async def show_marketing_overview(
+    message: Message,
+    session: AsyncSession,
+    page: int = 0,
+    settings: Settings | None = None,
+):
+    overview = await MarketingService(session).overview_page(page)
+    web_app_url = getattr(settings, "marketing_web_app_url", "") or None
+    await answer_with_buttons(
+        message,
+        marketing_overview_text(overview),
+        reply_markup=marketing_overview_keyboard(
+            overview.items, overview.page, overview.has_next, web_app_url=web_app_url
+        ),
+        parse_mode="HTML",
+    )
+
+
+async def show_marketing_card(
+    message: Message,
+    session: AsyncSession,
+    link_id: int,
+    settings: Settings,
+    bot: Bot | None,
+    page: int = 0,
+):
+    summary = await MarketingService(session).get_card(link_id)
+    if summary is None:
+        await show_marketing_overview(message, session, page, settings)
+        return False
+    bot_username = await get_bot_username(bot or getattr(message, "bot", None))
+    web_app_url = getattr(settings, "marketing_web_app_url", "") or None
+    await answer_with_buttons(
+        message,
+        marketing_card_text(summary, bot_username, settings.timezone),
+        reply_markup=marketing_card_keyboard(
+            summary.link.id, page, web_app_url=web_app_url
+        ),
+        parse_mode="HTML",
+    )
+    return True
+
+
+@router.callback_query(F.data == "admin:marketing")
+@router.callback_query(F.data.startswith("marketing:page:"))
+async def marketing_overview(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    page = (
+        int(callback.data.rsplit(":", 1)[1])
+        if callback.data.startswith("marketing:page:")
+        else 0
+    )
+    await show_marketing_overview(callback.message, session, page, settings)
+
+
+@router.callback_query(F.data == "marketing:cancel")
+async def marketing_cancel(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    await show_marketing_overview(callback.message, session, 0, settings)
+
+
+@router.callback_query(F.data == "marketing:create")
+async def marketing_create_start(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    await callback.answer()
+    await state.clear()
+    await state.set_state(MarketingLinkCreate.name)
+    await answer_with_buttons(
+        callback.message,
+        "Введите название рекламной кампании (например: «ВК Таргет», «Листовки»):",
+        reply_markup=mailing_input_back("marketing:cancel"),
+    )
+
+
+@router.message(MarketingLinkCreate.name)
+async def marketing_create_name(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    try:
+        clean_name = MarketingService.validate_name(message.text or "")
+    except ValueError as exc:
+        await answer_with_buttons(
+            message, str(exc), reply_markup=mailing_input_back("marketing:cancel")
+        )
+        return
+    suggested_code = await MarketingService(session).generate_unique_code(clean_name)
+    await state.update_data(campaign_name=clean_name, suggested_code=suggested_code)
+    await state.set_state(MarketingLinkCreate.code)
+    await answer_with_buttons(
+        message,
+        "Введите метку для ссылки <code>?start=...</code> "
+        "(латинские буквы, цифры, <code>_</code> и <code>-</code>, например: <code>vk_target</code>)\n\n"
+        "Или нажмите кнопку ниже, чтобы сгенерировать автоматически:",
+        reply_markup=marketing_code_keyboard(suggested_code),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "marketing:auto_code")
+async def marketing_create_auto_code(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(callback, settings):
+        return
+    if await state.get_state() != MarketingLinkCreate.code.state:
+        await callback.answer(
+            "Эта кнопка устарела. Начните создание ссылки заново.", show_alert=True
+        )
+        return
+    data = await state.get_data()
+    item = await MarketingService(session).create_link(data["campaign_name"], code=None)
+    await state.clear()
+    await callback.answer("Ссылка создана")
+    await show_marketing_card(
+        callback.message,
+        session,
+        item.id,
+        settings,
+        bot or getattr(callback, "bot", None),
+        0,
+    )
+
+
+@router.message(MarketingLinkCreate.code)
+async def marketing_create_code(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(message, settings):
+        return
+    data = await state.get_data()
+    campaign_name = data["campaign_name"]
+    suggested_code = data.get("suggested_code") or await MarketingService(
+        session
+    ).generate_unique_code(campaign_name)
+    try:
+        item = await MarketingService(session).create_link(
+            campaign_name, code=message.text or ""
+        )
+    except ValueError as exc:
+        await answer_with_buttons(
+            message,
+            str(exc),
+            reply_markup=marketing_code_keyboard(suggested_code),
+        )
+        return
+    await state.clear()
+    await show_marketing_card(
+        message,
+        session,
+        item.id,
+        settings,
+        bot or getattr(message, "bot", None),
+        0,
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:open:"))
+async def marketing_open(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(callback, settings):
+        return
+    await state.clear()
+    _, _, link_id, page = callback.data.split(":")
+    found = await show_marketing_card(
+        callback.message,
+        session,
+        int(link_id),
+        settings,
+        bot or getattr(callback, "bot", None),
+        int(page),
+    )
+    if not found:
+        await callback.answer("Ссылка не найдена", show_alert=True)
+        return
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("marketing:edit_name:"))
+async def marketing_edit_name_start(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    await state.clear()
+    await state.update_data(marketing_link_id=int(link_id), list_page=int(page))
+    await state.set_state(MarketingLinkEdit.name)
+    await callback.answer()
+    await answer_with_buttons(
+        callback.message,
+        "Введите новое название рекламной кампании:",
+        reply_markup=mailing_input_back(f"marketing:open:{link_id}:{page}"),
+    )
+
+
+@router.message(MarketingLinkEdit.name)
+async def marketing_edit_name_save(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    bot: Bot | None = None,
+):
+    if await deny(message, settings):
+        return
+    data = await state.get_data()
+    link_id = data["marketing_link_id"]
+    page = data.get("list_page", 0)
+    try:
+        await MarketingService(session).rename_link(link_id, message.text or "")
+    except ValueError as exc:
+        await answer_with_buttons(
+            message,
+            str(exc),
+            reply_markup=mailing_input_back(f"marketing:open:{link_id}:{page}"),
+        )
+        return
+    await state.clear()
+    await show_marketing_card(
+        message,
+        session,
+        link_id,
+        settings,
+        bot or getattr(message, "bot", None),
+        page,
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:delete_prompt:"))
+async def marketing_delete_prompt(
+    callback: CallbackQuery, session: AsyncSession, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    summary = await MarketingService(session).get_card(int(link_id))
+    if summary is None:
+        await callback.answer("Ссылка не найдена", show_alert=True)
+        return
+    await callback.answer()
+    await answer_with_buttons(
+        callback.message,
+        f"Удалить рекламную ссылку «{escape(summary.link.name)}» (<code>{escape(summary.link.code)}</code>)?\n\n"
+        "Новые переходы по ней перестанут учитываться. Уже зарегистрированные пользователи останутся в базе без привязки к кампании.",
+        reply_markup=marketing_card_keyboard(
+            summary.link.id, int(page), confirm_delete=True
+        ),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("marketing:delete_confirm:"))
+async def marketing_delete_confirm(
+    callback: CallbackQuery, session: AsyncSession, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    _, _, link_id, page = callback.data.split(":")
+    deleted = await MarketingService(session).delete_link(int(link_id))
+    await callback.answer("Ссылка удалена" if deleted else "Ссылка уже удалена")
+    await show_marketing_overview(callback.message, session, int(page), settings)
+
+
+async def show_visit_reminder(
+    message: Message,
+    state: FSMContext,
+    service: VisitReminderService,
+    settings: Settings,
+):
+    await state.clear()
+    reminder = await service.get()
+    status = "Отправка включена" if reminder.enabled else "Отправка отключена"
+    await answer_with_buttons(
+        message,
+        f"🔔 Напоминания о визите\n\n"
+        f"{status}.\n"
+        f"Время отправки: {reminder.send_time:%H:%M} ({settings.timezone}).\n\n"
+        f"Отправляется гостю 1 раз, если он не был {reminder.inactivity_days} дн. "
+        "(повторно — только после нового визита).",
+        reply_markup=visit_reminder_keyboard(
+            reminder.enabled,
+            bool(reminder.template.image_file_id),
+            reminder.inactivity_days,
+        ),
+    )
+
+
+async def visit_reminder_callback_message(
+    callback: CallbackQuery, settings: Settings
+) -> Message | None:
+    if await deny(callback, settings):
+        return None
+    if isinstance(callback.message, Message):
+        return callback.message
+    await callback.answer(
+        "Откройте раздел «Напоминания о визите» заново.", show_alert=True
+    )
+    return None
+
+
+@router.callback_query(F.data == "visit_reminder:open")
+async def visit_reminder_open(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    await callback.answer()
+    await show_visit_reminder(message, state, VisitReminderService(session), settings)
+
+
+@router.callback_query(F.data == "visit_reminder:preview")
+async def visit_reminder_preview(
+    callback: CallbackQuery, session: AsyncSession, bot: Bot, settings: Settings
+):
+    if await deny(callback, settings):
+        return
+    sender = callback.from_user
+    guest = await UserRepository(session).by_telegram_id(sender.id)
+    first_name = guest.first_name if guest is not None else sender.first_name
+    reminder = await VisitReminderService(session).get()
+    await callback.answer()
+    await send_mailing(
+        bot,
+        settings,
+        sender.id,
+        reminder.for_recipient(first_name),
+    )
+
+
+@router.callback_query(
+    F.data.in_(
+        {
+            "visit_reminder:enable",
+            "visit_reminder:disable",
+            "visit_reminder:remove_photo",
+        }
+    )
+)
+async def visit_reminder_action(
+    callback: CallbackQuery,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    refresh_visit_reminder_schedule: Callable[[], Awaitable[None]],
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    service = VisitReminderService(session)
+    if callback.data == "visit_reminder:remove_photo":
+        await service.set_image(None)
+    else:
+        await service.set_enabled(callback.data == "visit_reminder:enable")
+        await refresh_visit_reminder_schedule()
+    await callback.answer()
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.callback_query(
+    F.data.in_(
+        {
+            "visit_reminder:edit_text",
+            "visit_reminder:edit_image",
+            "visit_reminder:edit_time",
+            "visit_reminder:edit_days",
+        }
+    )
+)
+async def visit_reminder_edit(
+    callback: CallbackQuery, state: FSMContext, settings: Settings
+):
+    message = await visit_reminder_callback_message(callback, settings)
+    if message is None:
+        return
+    await state.clear()
+    if callback.data == "visit_reminder:edit_text":
+        edit_state = VisitReminderEdit.text
+        prompt = (
+            "Отправьте новый текст напоминания. "
+            f"Вместо {NAME_PLACEHOLDER} бот подставит имя гостя."
+        )
+    elif callback.data == "visit_reminder:edit_image":
+        edit_state = VisitReminderEdit.image
+        prompt = BIRTHDAY_PHOTO_PROMPT
+    elif callback.data == "visit_reminder:edit_days":
+        edit_state = VisitReminderEdit.inactivity_days
+        prompt = VISIT_REMINDER_DAYS_PROMPT
+    else:
+        edit_state = VisitReminderEdit.send_time
+        prompt = f"{BIRTHDAY_TIME_PROMPT}\nЧасовой пояс — {settings.timezone}."
+    await state.set_state(edit_state)
+    await callback.answer()
+    await answer_with_buttons(
+        message, prompt, reply_markup=mailing_input_back("visit_reminder:open")
+    )
+
+
+@router.message(VisitReminderEdit.text)
+async def visit_reminder_save_text(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_text(message.text or "", message.entities)
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.image)
+async def visit_reminder_save_image(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    if not message.photo:
+        await message.answer(BIRTHDAY_PHOTO_PROMPT)
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_image(message.photo[-1].file_id)
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.inactivity_days)
+async def visit_reminder_save_days(
+    message: Message, state: FSMContext, session: AsyncSession, settings: Settings
+):
+    if await deny(message, settings):
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit():
+        await message.answer(VISIT_REMINDER_DAYS_PROMPT)
+        return
+    service = VisitReminderService(session)
+    try:
+        await service.set_inactivity_days(int(raw))
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await show_visit_reminder(message, state, service, settings)
+
+
+@router.message(VisitReminderEdit.send_time)
+async def visit_reminder_save_time(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+    refresh_visit_reminder_schedule: Callable[[], Awaitable[None]],
+):
+    if await deny(message, settings):
+        return
+    value = (message.text or "").strip()
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
+        await message.answer(BIRTHDAY_TIME_PROMPT)
+        return
+    service = VisitReminderService(session)
+    await service.set_send_time(time.fromisoformat(value))
+    await refresh_visit_reminder_schedule()
+    await show_visit_reminder(message, state, service, settings)

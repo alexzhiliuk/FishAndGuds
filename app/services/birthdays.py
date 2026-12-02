@@ -11,7 +11,7 @@ from app.models.entities import BirthdayGreetingSettings
 from app.services.mailing_content import (
     MailingContent,
     normalize_mailing_content,
-    utf16_length,
+    render_named_template,
     validate_mailing_content,
 )
 
@@ -29,37 +29,7 @@ class BirthdayGreeting:
     send_time: time = time(10)
 
     def for_recipient(self, name: str) -> MailingContent:
-        parts = self.template.text.split(NAME_PLACEHOLDER)
-        if len(parts) == 1:
-            return self.template
-
-        token_length = len(NAME_PLACEHOLDER)
-        length_change = utf16_length(name) - token_length
-        token_starts = []
-        position = 0
-        for part in parts[:-1]:
-            position += utf16_length(part)
-            token_starts.append(position)
-            position += token_length
-
-        def move_offset(offset: int) -> int:
-            shift = 0
-            for start in token_starts:
-                if offset <= start:
-                    break
-                if offset < start + token_length:
-                    # A boundary within the placeholder must not split the name.
-                    return start + shift
-                shift += length_change
-            return offset + shift
-
-        entities = []
-        for entity in self.template.entities:
-            offset = move_offset(entity["offset"])
-            end = move_offset(entity["offset"] + entity["length"])
-            if end > offset:
-                entities.append(dict(entity, offset=offset, length=end - offset))
-        return MailingContent(name.join(parts), entities, self.template.image_file_id)
+        return render_named_template(self.template, name, NAME_PLACEHOLDER)
 
 
 class BirthdayGreetingService:

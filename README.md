@@ -22,7 +22,8 @@ Telegram-бот связывает гостя с программой лояль
 - отдельное inline-меню без списка пользователей;
 - кнопка «👥 Количество пользователей» показывает общее число пользователей в локальной БД, включая неактивных;
 - создание рассылки с текстом и необязательным изображением;
-- настройка текста, фото, времени и статуса автоматических поздравлений в разделе «🎂 День рождения»;
+- настройка текста, фото, времени и статуса автоматических поздравлений в разделе «🎂 День рождения» и авто-напоминаний о визите в разделе «🔔 Напоминания» внутри «📨 Рассылки»;
+- раздел «📈 Маркетинг»: создание deep-link ссылок `?start=<code>` с названием рекламной кампании (ручная метка или автогенерация), переименование/удаление кампаний, детальная воронка переходов и регистраций с пагинацией и интерактивный Telegram Mini App виджет с графиками (`/marketing`);
 - пагинированный список рассылок по названиям;
 - просмотр текста, форматирования и изображения рассылки;
 - редактирование названия, текста и изображения;
@@ -168,6 +169,7 @@ Telegram позволяет удалять эти сообщения тольк�
 | `organizations` | 30 минут | синхронизация ресторанов iiko |
 | `pending_iiko` | 5 минут | повторное создание/привязка pending-пользователей и их карт |
 | `birthdays` | ежедневно в заданное время | поздравления с днём рождения. Расписание обновляется при изменении времени или статуса в админке |
+| `visit_reminders` | ежедневно в заданное время | мягкие напоминания гостям, не посещавшим ресторан N дней (OLAP-запрос `SALES` раз в день, fallback на `customer/info` при недоступности OLAP; не более 1 раза после последнего визита) |
 
 Общего фонового обхода пользователей для обновления баланса и покупок нет. Регистрация и `pending_iiko` подключают профиль и карту, не импортируя историю: она загружается при первом открытии. Рассылки используют только локальную БД и Telegram, без синхронизации iiko.
 
@@ -212,7 +214,7 @@ erDiagram
     }
 ```
 
-В PostgreSQL используются таблицы `application_settings`, `birthday_greeting_settings`, `users`, `loyalty_accounts`, `loyalty_transactions`, `restaurants`, `purchases`, `notification_settings`, `mailings`, `mailing_runs` и `mailing_deliveries`.
+В PostgreSQL используются таблицы `application_settings`, `birthday_greeting_settings`, `visit_reminder_settings`, `users`, `loyalty_accounts`, `loyalty_transactions`, `restaurants`, `purchases`, `notification_settings`, `mailings`, `mailing_runs`, `mailing_deliveries`, `marketing_links` и `marketing_visits`.
 
 ## Запуск через Docker Compose
 
@@ -258,7 +260,7 @@ docker compose logs -f bot
 - `/healthz` подтверждает работу HTTP-процесса;
 - `/readyz` возвращает `200`, когда Redis доступен, и `503`, когда нет;
 - внешний reverse proxy должен перенаправлять HTTPS `POST /telegram/webhook` на порт приложения `8000`.
-- тот же публичный домен должен открывать `GET /registration`, `GET /registration/config` и `GET /registration/documents/{document_key}` для Mini App.
+- тот же публичный домен должен открывать `GET /registration`, `GET /registration/config`, `GET /registration/documents/{document_key}`, `GET /marketing` и `GET /marketing/data` для Mini App.
 
 Остановка без удаления данных PostgreSQL и Redis:
 
@@ -348,6 +350,8 @@ docker compose -f dockercompose.example.yml config
 - `0008_mailing_history` добавляет форматирование и архивирование шаблонов, снимки запусков и таблицу `mailing_deliveries`. Существующие записи сохраняются без выдуманных исторических данных; откат удалит добавленную подробную историю.
 - `0009_birthday_greetings` добавляет `birthday_greeting_settings` для текста, форматирования, фото и статуса автоматических поздравлений.
 - `0010_birthday_send_time` добавляет время ежедневной отправки и дату последнего запуска. Существующие настройки поздравлений получают время 10:00.
+- `0011_marketing_links` добавляет таблицы `marketing_links` и `marketing_visits`, а также nullable-колонку `users.marketing_link_id` для учёта источников переходов и регистраций по рекламным ссылкам.
+- `0012_visit_reminders` добавляет `visit_reminder_settings` и колонки `users.last_visit_at` и `users.last_visit_reminder_at` для автоматических напоминаний гостям о визите.
 
 Перед применением миграций на production сделайте резервную копию БД. Откат `0007` создаёт удалённые поля со значением `true`, но не восстанавливает прежние значения. Старая переменная `PURCHASE_SYNC_INTERVAL_MINUTES` больше не используется.
 

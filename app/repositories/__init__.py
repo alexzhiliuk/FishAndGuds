@@ -7,6 +7,7 @@ from app.repositories.core import (
     RestaurantRepository,
     UserRepository,
 )
+from app.repositories.marketing import MarketingLinkStats, MarketingRepository
 
 __all__ = [
     "ApplicationSettingRepository",
@@ -16,4 +17,6 @@ __all__ = [
     "PurchaseRepository",
     "RestaurantRepository",
     "MailingRepository",
+    "MarketingLinkStats",
+    "MarketingRepository",
 ]

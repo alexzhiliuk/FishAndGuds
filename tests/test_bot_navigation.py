@@ -490,6 +490,7 @@ def test_admin_menu_exposes_users_count_button():
     assert callback_data(admin_menu()) == [
         "admin:create",
         "admin:list",
+        "admin:marketing",
         "admin:user_count",
         "admin:restaurants",
         "admin:legal",
@@ -801,8 +802,13 @@ def test_mailing_name_list_has_selection_and_pagination():
         "admin:list:0",
         "admin:list:2",
         "birthday:open",
+        "visit_reminder:open",
         "mail:archive_list:0",
         "admin:back",
+    ]
+    assert [button.callback_data for button in markup.inline_keyboard[-3]] == [
+        "birthday:open",
+        "visit_reminder:open",
     ]
 
 
@@ -1163,6 +1169,7 @@ async def test_mailing_list_shows_compact_names_before_preview(monkeypatch):
     assert callback_data(markup) == [
         "mail:open:5:0",
         "birthday:open",
+        "visit_reminder:open",
         "mail:archive_list:0",
         "admin:back",
     ]
