@@ -122,6 +122,7 @@ async def main():
             webhook_secret=settings.telegram_webhook_secret,
             cache=cache,
             session_factory=factory,
+            settings=settings,
         )
         server = uvicorn.Server(
             uvicorn.Config(

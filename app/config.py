@@ -82,6 +82,13 @@ class Settings(BaseSettings):
         parsed = urlsplit(self.telegram_webhook_url)
         return urlunsplit((parsed.scheme, parsed.netloc, "/registration", "", ""))
 
+    @property
+    def marketing_web_app_url(self) -> str:
+        parsed = urlsplit(self.telegram_webhook_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            return ""
+        return urlunsplit((parsed.scheme, parsed.netloc, "/marketing", "", ""))
+
 
 @lru_cache
 def get_settings() -> Settings:

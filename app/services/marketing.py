@@ -1,12 +1,14 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import re
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import MarketingLink
 from app.repositories.marketing import MarketingLinkStats, MarketingRepository
+from app.services.mailings import utc
 
 START_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -196,3 +198,130 @@ class MarketingService:
             link=link,
             stats=stats_map.get(link.id, MarketingLinkStats()),
         )
+
+    async def dashboard_data(
+        self,
+        *,
+        days: int | None = 30,
+        link_id: int | None = None,
+        tz_name: str = "Europe/Minsk",
+        now: datetime | None = None,
+    ) -> dict:
+        tz = ZoneInfo(tz_name)
+        current = now.astimezone(tz) if now is not None else datetime.now(tz)
+        today = current.date()
+
+        links = await self.repo.list_all()
+        stats_map = await self.repo.stats_for_links([item.id for item in links])
+        total_users, attributed_users = await self.repo.summary_counts()
+        organic_users = max(total_users - attributed_users, 0)
+
+        valid_link_ids = {item.id for item in links}
+        selected_link_id = link_id if link_id in valid_link_ids else None
+
+        since: datetime | None = None
+        if days is not None:
+            clamped_days = max(1, min(days, 365))
+            start_day = today - timedelta(days=clamped_days - 1)
+            since = datetime(
+                start_day.year, start_day.month, start_day.day, tzinfo=tz
+            ).astimezone(timezone.utc)
+        else:
+            start_day = today - timedelta(days=13)
+
+        visits = await self.repo.visits_since(since, selected_link_id)
+        registrations = await self.repo.attributed_registrations_since(
+            since, selected_link_id
+        )
+
+        daily_visits: dict[date, int] = {}
+        daily_new: dict[date, int] = {}
+        daily_already: dict[date, int] = {}
+        daily_registered: dict[date, int] = {}
+
+        all_dates: list[date] = []
+        for visited_at, was_registered in visits:
+            day = utc(visited_at).astimezone(tz).date()
+            all_dates.append(day)
+            daily_visits[day] = daily_visits.get(day, 0) + 1
+            if was_registered:
+                daily_already[day] = daily_already.get(day, 0) + 1
+            else:
+                daily_new[day] = daily_new.get(day, 0) + 1
+
+        for created_at in registrations:
+            day = utc(created_at).astimezone(tz).date()
+            all_dates.append(day)
+            daily_registered[day] = daily_registered.get(day, 0) + 1
+
+        if days is None and all_dates:
+            start_day = min(min(all_dates), today - timedelta(days=6))
+
+        daily: list[dict] = []
+        cursor = start_day
+        while cursor <= today:
+            daily.append(
+                {
+                    "date": cursor.isoformat(),
+                    "label": f"{cursor:%d.%m}",
+                    "visits": daily_visits.get(cursor, 0),
+                    "new_visitors": daily_new.get(cursor, 0),
+                    "already_registered": daily_already.get(cursor, 0),
+                    "registered": daily_registered.get(cursor, 0),
+                }
+            )
+            cursor += timedelta(days=1)
+
+        period_visits = sum(item["visits"] for item in daily)
+        period_new = sum(item["new_visitors"] for item in daily)
+        period_already = sum(item["already_registered"] for item in daily)
+        period_registered = sum(item["registered"] for item in daily)
+        period_not_registered = max(period_new - period_registered, 0)
+        period_conversion = (
+            min(100, round(period_registered * 100 / period_new))
+            if period_new > 0
+            else 0
+        )
+
+        campaigns = []
+        for item in links:
+            st = stats_map.get(item.id, MarketingLinkStats())
+            campaigns.append(
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "code": item.code,
+                    "unique_visitors": st.unique_visitors,
+                    "new_visitors": st.new_visitors,
+                    "registered_users": st.registered_users,
+                    "not_registered_visitors": st.not_registered_visitors,
+                    "already_registered_visitors": st.already_registered_visitors,
+                    "conversion_percent": st.conversion_percent,
+                }
+            )
+        campaigns.sort(
+            key=lambda row: (
+                row["unique_visitors"],
+                row["registered_users"],
+                row["id"],
+            ),
+            reverse=True,
+        )
+
+        return {
+            "days": days,
+            "selected_link_id": selected_link_id,
+            "summary": {
+                "total_users": total_users,
+                "attributed_users": attributed_users,
+                "organic_users": organic_users,
+                "total_visits": period_visits,
+                "new_visitors": period_new,
+                "registered_users": period_registered,
+                "not_registered_visitors": period_not_registered,
+                "already_registered_visitors": period_already,
+                "conversion_percent": period_conversion,
+            },
+            "daily": daily,
+            "campaigns": campaigns,
+        }

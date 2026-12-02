@@ -24,7 +24,10 @@ from sqlalchemy import (
 
 from app.bot.handlers import admin as admin_handlers
 from app.bot.handlers import user as user_handlers
-from app.bot.keyboards.common import marketing_overview_keyboard
+from app.bot.keyboards.common import (
+    marketing_card_keyboard,
+    marketing_overview_keyboard,
+)
 from app.bot.states import MarketingLinkCreate, MarketingLinkEdit
 from app.models import MarketingLink, User
 from app.repositories import UserRepository
@@ -342,6 +345,138 @@ async def test_marketing_overview_pagination(session):
     assert "marketing:page:0" in _callback_data(
         marketing_overview_keyboard(page1.items, page1.page, page1.has_next)
     )
+
+
+async def test_marketing_dashboard_data_and_webapp_buttons(session):
+    from datetime import datetime, timedelta, timezone
+    from app.models import MarketingVisit
+
+    service = MarketingService(session)
+    vk = await service.create_link("ВК Таргет", code="vk_target")
+    ig = await service.create_link("Инстаграм", code="insta")
+
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+    day_prev = now - timedelta(days=2)
+
+    # Organic user
+    organic = await UserRepository(session).create_local(
+        telegram_id=2001,
+        phone="+375292000001",
+        first_name="Органика",
+        last_name="Гость",
+    )
+    organic.created_at = day_prev
+
+    # Already-registered user visits VK
+    session.add(
+        MarketingVisit(
+            link_id=vk.id,
+            telegram_id=2001,
+            first_visited_at=day_prev,
+            last_visited_at=day_prev,
+            was_registered_on_first_visit=True,
+        )
+    )
+    # New visitor 2002 visits VK and registers
+    session.add(
+        MarketingVisit(
+            link_id=vk.id,
+            telegram_id=2002,
+            first_visited_at=now,
+            last_visited_at=now,
+            was_registered_on_first_visit=False,
+        )
+    )
+    u2002 = await UserRepository(session).create_local(
+        telegram_id=2002,
+        phone="+375292000002",
+        first_name="Новый",
+        last_name="ВК",
+        marketing_link_id=vk.id,
+    )
+    u2002.created_at = now
+
+    # New visitor 2003 visits VK and does not register
+    session.add(
+        MarketingVisit(
+            link_id=vk.id,
+            telegram_id=2003,
+            first_visited_at=now,
+            last_visited_at=now,
+            was_registered_on_first_visit=False,
+        )
+    )
+    # New visitor 2004 visits IG and registers
+    session.add(
+        MarketingVisit(
+            link_id=ig.id,
+            telegram_id=2004,
+            first_visited_at=day_prev,
+            last_visited_at=day_prev,
+            was_registered_on_first_visit=False,
+        )
+    )
+    u2004 = await UserRepository(session).create_local(
+        telegram_id=2004,
+        phone="+375292000004",
+        first_name="Новый",
+        last_name="ИГ",
+        marketing_link_id=ig.id,
+    )
+    u2004.created_at = day_prev
+    await session.commit()
+
+    all_data = await service.dashboard_data(days=7, now=now)
+    assert all_data["summary"]["total_visits"] == 4
+    assert all_data["summary"]["already_registered_visitors"] == 1
+    assert all_data["summary"]["new_visitors"] == 3
+    assert all_data["summary"]["registered_users"] == 2
+    assert all_data["summary"]["not_registered_visitors"] == 1
+    assert all_data["summary"]["conversion_percent"] == 67  # 2 / 3 (excludes 2001)
+    assert all_data["summary"]["organic_users"] == 1
+    assert len(all_data["daily"]) == 7
+    assert len(all_data["campaigns"]) == 2
+    assert all_data["daily"][-1]["visits"] == 2
+    assert all_data["daily"][-1]["registered"] == 1
+
+    vk_only = await service.dashboard_data(days=7, link_id=vk.id, now=now)
+    assert vk_only["summary"]["total_visits"] == 3
+    assert vk_only["summary"]["new_visitors"] == 2
+    assert vk_only["summary"]["registered_users"] == 1
+    assert vk_only["summary"]["already_registered_visitors"] == 1
+    assert vk_only["summary"]["conversion_percent"] == 50
+
+    all_time = await service.dashboard_data(days=None, now=now)
+    assert len(all_time["daily"]) >= 3
+
+    overview_kb = marketing_overview_keyboard(
+        [], 0, False, web_app_url="https://bot.example.com/marketing"
+    )
+    overview_webapp_urls = [
+        btn.web_app.url
+        for row in overview_kb.inline_keyboard
+        for btn in row
+        if btn.web_app is not None
+    ]
+    assert overview_webapp_urls == ["https://bot.example.com/marketing"]
+
+    overview_no_webapp = marketing_overview_keyboard([], 0, False, web_app_url=None)
+    assert not any(
+        btn.web_app is not None
+        for row in overview_no_webapp.inline_keyboard
+        for btn in row
+    )
+
+    card_kb = marketing_card_keyboard(
+        vk.id, 0, web_app_url="https://bot.example.com/marketing"
+    )
+    card_webapp_urls = [
+        btn.web_app.url
+        for row in card_kb.inline_keyboard
+        for btn in row
+        if btn.web_app is not None
+    ]
+    assert card_webapp_urls == [f"https://bot.example.com/marketing?link_id={vk.id}"]
 
 
 def test_marketing_migration_upgrade_and_downgrade():

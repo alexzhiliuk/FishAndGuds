@@ -1,13 +1,18 @@
 from contextlib import asynccontextmanager
+import hashlib
+import hmac
 from io import BytesIO
+import json
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import urlencode
 
 import httpx
 import pytest
 
-from app.api.app import create_api
-from app.services import ApplicationSettingsService
+from app.api.app import create_api, verify_telegram_webapp_admin
+from app.services import ApplicationSettingsService, MarketingService
 
 
 @pytest.mark.asyncio
@@ -26,7 +31,7 @@ async def test_healthcheck_without_bot_does_not_expose_webhook():
         and route.path != "/openapi.json"
         and route.path != "/redoc"
     }
-    assert business_paths == {"/healthz", "/registration"}
+    assert business_paths == {"/healthz", "/registration", "/marketing"}
 
 
 @pytest.mark.asyncio
@@ -185,3 +190,83 @@ async def test_telegram_webhook_acknowledges_handler_error_to_prevent_retries():
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
+
+
+def _build_webapp_init_data(
+    *, bot_token: str, user_id: int, auth_date: int | None = None
+) -> str:
+    params = {
+        "auth_date": str(auth_date if auth_date is not None else int(time.time())),
+        "query_id": "AAHdF6IQAAAAAN0XohDhrOrc",
+        "user": json.dumps(
+            {"id": user_id, "first_name": "Admin"}, separators=(",", ":")
+        ),
+    }
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+    params["hash"] = hmac.new(
+        secret_key, data_check_string.encode(), hashlib.sha256
+    ).hexdigest()
+    return urlencode(params)
+
+
+def test_verify_telegram_webapp_admin_checks_signature_age_and_admin_id():
+    token = "123456:TEST_BOT_TOKEN"
+    now = 1_700_000_000
+    valid = _build_webapp_init_data(bot_token=token, user_id=42, auth_date=now - 60)
+
+    assert verify_telegram_webapp_admin(valid, token, (42,), now_ts=now) == 42
+    assert verify_telegram_webapp_admin(valid, token, (99,), now_ts=now) is None
+    assert verify_telegram_webapp_admin(valid, "wrong:token", (42,), now_ts=now) is None
+    assert verify_telegram_webapp_admin(valid + "x", token, (42,), now_ts=now) is None
+
+    expired = _build_webapp_init_data(
+        bot_token=token, user_id=42, auth_date=now - 90_000
+    )
+    assert verify_telegram_webapp_admin(expired, token, (42,), now_ts=now) is None
+
+
+@pytest.mark.asyncio
+async def test_marketing_widget_page_and_authorized_data_api(session):
+    service = MarketingService(session)
+    link = await service.create_link("ВК Таргет", code="vk_target")
+    await service.track_start(7001, "vk_target", is_registered=False)
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    token = "123456:TEST_BOT_TOKEN"
+    settings = SimpleNamespace(
+        bot_token=token,
+        admin_ids=(42,),
+        timezone="Europe/Minsk",
+    )
+    app = create_api(session_factory=session_factory, settings=settings)
+    transport = httpx.ASGITransport(app=app)
+
+    admin_init = _build_webapp_init_data(bot_token=token, user_id=42)
+    guest_init = _build_webapp_init_data(bot_token=token, user_id=777)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        page = await client.get("/marketing")
+        no_auth = await client.get("/marketing/data")
+        guest_auth = await client.get(
+            "/marketing/data", headers={"X-Telegram-Init-Data": guest_init}
+        )
+        ok = await client.get(
+            f"/marketing/data?days=14&link_id={link.id}",
+            headers={"X-Telegram-Init-Data": admin_init},
+        )
+
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert "telegram-web-app.js" in page.text
+    assert no_auth.status_code == 403
+    assert guest_auth.status_code == 403
+    assert ok.status_code == 200
+    payload = ok.json()
+    assert payload["summary"]["total_visits"] == 1
+    assert payload["summary"]["new_visitors"] == 1
+    assert len(payload["daily"]) == 14
+    assert payload["campaigns"][0]["id"] == link.id

@@ -592,14 +592,26 @@ def mailing_run_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def marketing_overview_keyboard(items, page: int, has_next: bool):
-    rows = [
+def marketing_overview_keyboard(
+    items, page: int, has_next: bool, *, web_app_url: str | None = None
+):
+    rows = []
+    if web_app_url:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📊 График и аналитика",
+                    web_app=WebAppInfo(url=web_app_url),
+                )
+            ]
+        )
+    rows.append(
         [
             InlineKeyboardButton(
                 text="➕ Создать ссылку", callback_data="marketing:create"
             )
         ]
-    ]
+    )
     for item in items:
         rows.append(
             [
@@ -650,7 +662,11 @@ def marketing_code_keyboard(suggested_code: str):
 
 
 def marketing_card_keyboard(
-    link_id: int, page: int = 0, *, confirm_delete: bool = False
+    link_id: int,
+    page: int = 0,
+    *,
+    confirm_delete: bool = False,
+    web_app_url: str | None = None,
 ):
     if confirm_delete:
         return InlineKeyboardMarkup(
@@ -668,8 +684,18 @@ def marketing_card_keyboard(
                 ],
             ]
         )
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+    rows = []
+    if web_app_url:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📊 График кампании",
+                    web_app=WebAppInfo(url=f"{web_app_url}?link_id={link_id}"),
+                )
+            ]
+        )
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(
                     text="✏️ Изменить название",
@@ -692,6 +718,7 @@ def marketing_card_keyboard(
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def visit_reminder_keyboard(

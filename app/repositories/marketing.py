@@ -78,6 +78,41 @@ class MarketingRepository:
         rows = list((await self.session.scalars(stmt)).all())
         return rows[:size], len(rows) > size
 
+    async def list_all(self) -> list[MarketingLink]:
+        return list(
+            (
+                await self.session.scalars(
+                    select(MarketingLink).order_by(
+                        MarketingLink.created_at.desc(), MarketingLink.id.desc()
+                    )
+                )
+            ).all()
+        )
+
+    async def visits_since(
+        self, since: datetime | None, link_id: int | None = None
+    ) -> list[tuple[datetime, bool]]:
+        stmt = select(
+            MarketingVisit.first_visited_at,
+            MarketingVisit.was_registered_on_first_visit,
+        )
+        if since is not None:
+            stmt = stmt.where(MarketingVisit.first_visited_at >= since)
+        if link_id is not None:
+            stmt = stmt.where(MarketingVisit.link_id == link_id)
+        rows = await self.session.execute(stmt)
+        return [(visited_at, bool(was_reg)) for visited_at, was_reg in rows.all()]
+
+    async def attributed_registrations_since(
+        self, since: datetime | None, link_id: int | None = None
+    ) -> list[datetime]:
+        stmt = select(User.created_at).where(User.marketing_link_id.is_not(None))
+        if since is not None:
+            stmt = stmt.where(User.created_at >= since)
+        if link_id is not None:
+            stmt = stmt.where(User.marketing_link_id == link_id)
+        return list((await self.session.scalars(stmt)).all())
+
     async def record_visit(
         self,
         link_id: int,

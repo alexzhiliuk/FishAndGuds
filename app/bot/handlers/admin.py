@@ -1398,14 +1398,18 @@ def marketing_card_text(
 
 
 async def show_marketing_overview(
-    message: Message, session: AsyncSession, page: int = 0
+    message: Message,
+    session: AsyncSession,
+    page: int = 0,
+    settings: Settings | None = None,
 ):
     overview = await MarketingService(session).overview_page(page)
+    web_app_url = getattr(settings, "marketing_web_app_url", "") or None
     await answer_with_buttons(
         message,
         marketing_overview_text(overview),
         reply_markup=marketing_overview_keyboard(
-            overview.items, overview.page, overview.has_next
+            overview.items, overview.page, overview.has_next, web_app_url=web_app_url
         ),
         parse_mode="HTML",
     )
@@ -1421,13 +1425,16 @@ async def show_marketing_card(
 ):
     summary = await MarketingService(session).get_card(link_id)
     if summary is None:
-        await show_marketing_overview(message, session, page)
+        await show_marketing_overview(message, session, page, settings)
         return False
     bot_username = await get_bot_username(bot or getattr(message, "bot", None))
+    web_app_url = getattr(settings, "marketing_web_app_url", "") or None
     await answer_with_buttons(
         message,
         marketing_card_text(summary, bot_username, settings.timezone),
-        reply_markup=marketing_card_keyboard(summary.link.id, page),
+        reply_markup=marketing_card_keyboard(
+            summary.link.id, page, web_app_url=web_app_url
+        ),
         parse_mode="HTML",
     )
     return True
@@ -1450,7 +1457,7 @@ async def marketing_overview(
         if callback.data.startswith("marketing:page:")
         else 0
     )
-    await show_marketing_overview(callback.message, session, page)
+    await show_marketing_overview(callback.message, session, page, settings)
 
 
 @router.callback_query(F.data == "marketing:cancel")
@@ -1464,7 +1471,7 @@ async def marketing_cancel(
         return
     await callback.answer()
     await state.clear()
-    await show_marketing_overview(callback.message, session, 0)
+    await show_marketing_overview(callback.message, session, 0, settings)
 
 
 @router.callback_query(F.data == "marketing:create")
@@ -1684,7 +1691,7 @@ async def marketing_delete_confirm(
     _, _, link_id, page = callback.data.split(":")
     deleted = await MarketingService(session).delete_link(int(link_id))
     await callback.answer("Ссылка удалена" if deleted else "Ссылка уже удалена")
-    await show_marketing_overview(callback.message, session, int(page))
+    await show_marketing_overview(callback.message, session, int(page), settings)
 
 
 async def show_visit_reminder(
