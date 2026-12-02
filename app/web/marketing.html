@@ -28,9 +28,12 @@
       -webkit-font-smoothing: antialiased;
     }
     main {
-      width: min(100%, 680px);
+      width: min(100%, 980px);
       margin: 0 auto;
-      padding: 18px 16px calc(28px + env(safe-area-inset-bottom));
+      padding:
+        calc(18px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))
+        16px
+        calc(28px + max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px)));
     }
     .header {
       display: flex;
@@ -521,6 +524,16 @@
       font-size: 13px;
       padding: 18px 8px;
     }
+    @media (min-width: 720px) {
+      main { padding-left: 24px; padding-right: 24px; }
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .campaign-list {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+      }
+      .calendar-popover { max-width: 420px; }
+    }
   </style>
 </head>
 <body>
@@ -623,7 +636,7 @@
       </div>
       <div class="chart-wrap">
         <div id="chart-tooltip" class="tooltip" hidden></div>
-        <svg id="dynamics-chart" class="line-chart" viewBox="0 0 600 220" role="img" aria-label="График переходов и регистраций по дням"></svg>
+        <svg id="dynamics-chart" class="line-chart" viewBox="0 0 640 250" role="img" aria-label="График переходов и регистраций по дням"></svg>
       </div>
     </section>
 
@@ -662,6 +675,11 @@
   const webApp = window.Telegram?.WebApp;
   webApp?.ready();
   webApp?.expand();
+  try {
+    if (typeof webApp?.requestFullscreen === 'function' && !webApp.isFullscreen) {
+      webApp.requestFullscreen();
+    }
+  } catch (_) {}
 
   const MONTH_NAMES = [
     'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
@@ -1213,7 +1231,7 @@
 
   function renderChart(daily) {
     tooltip.hidden = true;
-    const W = 600, H = 220;
+    const W = 640, H = 250;
     const padL = 34, padR = 14, padT = 16, padB = 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
