@@ -675,11 +675,6 @@
   const webApp = window.Telegram?.WebApp;
   webApp?.ready();
   webApp?.expand();
-  try {
-    if (typeof webApp?.requestFullscreen === 'function' && !webApp.isFullscreen) {
-      webApp.requestFullscreen();
-    }
-  } catch (_) {}
 
   const MONTH_NAMES = [
     'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
